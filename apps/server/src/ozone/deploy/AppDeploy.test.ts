@@ -10,11 +10,13 @@ import {
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../config.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
@@ -180,24 +182,30 @@ const makeHarness = (
               snapshotOf: (target, input) =>
                 options.failAt === `snapshot ${input.reason}`
                   ? Effect.fail(new OzoneAppError({ reason: "failed", message: "pg_dump failed." }))
-                  : target
-                      .compose(["exec", "pg_dump"])
-                      .pipe(
-                        Effect.andThen(
-                          Ref.update(journal, (all) => [
-                            ...all,
-                            `snapshot ${input.reason}${input.label === undefined ? "" : ` (${input.label})`}`,
-                          ]),
-                        ),
-                        Effect.andThen(
-                          Ref.update(taken, (all) =>
-                            all.some((entry) => entry.reason === input.reason)
-                              ? all
-                              : [...all, snapshotOf(input.reason)],
-                          ),
-                        ),
-                        Effect.as(snapshotOf(input.reason)),
+                  : target.compose(["exec", "pg_dump"]).pipe(
+                      Effect.andThen(
+                        Ref.update(journal, (all) => [
+                          ...all,
+                          `snapshot ${input.reason}${input.label === undefined ? "" : ` (${input.label})`}`,
+                        ]),
                       ),
+                      Effect.andThen(DateTime.now),
+                      Effect.flatMap((now) => {
+                        // Each scheduled backup is its own snapshot, newest first, at the clock's time.
+                        const at = DateTime.formatIso(now);
+                        const made =
+                          input.reason === "scheduled"
+                            ? { ...snapshotOf("scheduled"), id: `scheduled-${at}`, createdAt: at }
+                            : snapshotOf(input.reason);
+                        return Ref.update(taken, (all) =>
+                          input.reason === "scheduled"
+                            ? [made, ...all]
+                            : all.some((entry) => entry.reason === input.reason)
+                              ? all
+                              : [...all, made],
+                        ).pipe(Effect.as(made));
+                      }),
+                    ),
               restoreOf: (target, input) =>
                 target
                   .compose(["exec", "pg_restore"])
@@ -416,6 +424,78 @@ it.effect("backs up and restores production from the commit it runs", () =>
       "delete snapshot-manual in notes-a1b2c3/production (last copy)",
     ]);
     assert.deepStrictEqual(yield* Ref.get(calls), []);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("backs production up on the schedule a person set, and only while it runs", () =>
+  Effect.gen(function* () {
+    const { deploy, prodAt, steps, forget, fs, path, directory } = yield* makeHarness();
+    const running = {
+      containers: "notes-a1b2c3-prod\trunning\n",
+      volumes: "notes-a1b2c3-prod_pgdata\tnotes-a1b2c3-prod\n",
+    };
+    const backup = ["probe containers", "probe volumes", "exec pg_dump", "snapshot scheduled"];
+    yield* deploy.deploy({ projectId, target: here });
+    yield* Ref.set(prodAt, new Map([["here", running]]));
+    yield* forget;
+
+    // Off until a person turns it on: the server asks Docker for nothing.
+    yield* TestClock.adjust("8 days");
+    yield* deploy.runDueBackups;
+    assert.deepStrictEqual(yield* steps, []);
+
+    const set = yield* deploy.setBackupSchedule({ projectId, every: "daily", keep: 3 });
+    assert.deepStrictEqual([set.every, set.keep, set.lastAt, set.nextAt], ["daily", 3, null, null]);
+    // The first is due at once, and the next only a day after it.
+    yield* deploy.runDueBackups;
+    yield* TestClock.adjust("23 hours");
+    yield* deploy.runDueBackups;
+    assert.deepStrictEqual(yield* steps, backup);
+    yield* TestClock.adjust("2 hours");
+    yield* deploy.runDueBackups;
+    assert.deepStrictEqual(yield* steps, [...backup, ...backup]);
+    const status = yield* deploy.backupSchedule(projectId);
+    // The test clock starts at the epoch: eight days, then 23 and 2 hours.
+    assert.strictEqual(status.lastAt, "1970-01-10T01:00:00.000Z");
+    assert.strictEqual(status.nextAt, "1970-01-11T01:00:00.000Z");
+
+    // A person stopped production: its database is stopped too, and a timer does not start it.
+    yield* forget;
+    yield* Ref.set(
+      prodAt,
+      new Map([["here", { ...running, containers: "notes-a1b2c3-prod\texited\n" }]]),
+    );
+    yield* TestClock.adjust("25 hours");
+    yield* deploy.runDueBackups;
+    assert.deepStrictEqual(yield* steps, ["probe containers", "probe volumes"]);
+    assert.isNull((yield* deploy.backupSchedule(projectId)).failure);
+
+    // A machine that cannot be reached is said so, and asked again later, not every few minutes.
+    yield* forget;
+    yield* Ref.set(prodAt, new Map([["here", { unreachable: "Cannot connect to Docker." }]]));
+    yield* deploy.runDueBackups;
+    yield* deploy.runDueBackups;
+    assert.deepStrictEqual(yield* steps, ["probe containers"]);
+    assert.include((yield* deploy.backupSchedule(projectId)).failure?.message ?? "", "reach");
+    yield* Ref.set(prodAt, new Map([["here", running]]));
+    yield* TestClock.adjust("31 minutes");
+    yield* forget;
+    yield* deploy.runDueBackups;
+    assert.deepStrictEqual(yield* steps, backup);
+    assert.isNull((yield* deploy.backupSchedule(projectId)).failure);
+
+    // A copy of this record under another Ozone home, such as a dev server's, backs nothing up.
+    const file = path.join(directory, "deploy.json");
+    const record = JSON.parse(yield* fs.readFileString(file));
+    yield* fs.writeFileString(
+      file,
+      JSON.stringify({ ...record, backups: { ...record.backups, home: "/another/ozone/home" } }),
+    );
+    yield* forget;
+    yield* TestClock.adjust("8 days");
+    yield* deploy.runDueBackups;
+    assert.deepStrictEqual(yield* steps, []);
+    assert.strictEqual((yield* deploy.backupSchedule(projectId)).every, "off");
   }).pipe(Effect.provide(layerTest)),
 );
 

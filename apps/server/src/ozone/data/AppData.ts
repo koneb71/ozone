@@ -123,7 +123,12 @@ export class AppData extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<OzoneSnapshot>>;
     readonly snapshotOf: (
       target: DataTarget,
-      input: { readonly reason: OzoneSnapshotReason; readonly label?: string },
+      input: {
+        readonly reason: OzoneSnapshotReason;
+        readonly label?: string;
+        /** For a scheduled backup: how many scheduled ones stay. No other snapshot is touched. */
+        readonly keep?: number;
+      },
     ) => Effect.Effect<OzoneSnapshot, OzoneAppError>;
     readonly restoreOf: (
       target: DataTarget,
@@ -315,9 +320,28 @@ export const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => null),
       );
 
+  /** Scheduled backups have a count of their own, so they never push out a person's snapshot. */
+  const pruneScheduled = Effect.fn("AppData.pruneScheduled")(function* (
+    target: DataTarget,
+    keep: number,
+  ) {
+    const scheduled = (yield* listStored(target)).filter(
+      (stored) => stored.snapshot.reason === "scheduled",
+    );
+    yield* Effect.forEach(
+      scheduled.slice(Math.max(1, keep)),
+      (stored) => fs.remove(stored.directory, { recursive: true }).pipe(Effect.ignore),
+      { discard: true },
+    );
+  });
+
   const takeSnapshot = Effect.fn("AppData.takeSnapshot")(function* (
     target: DataTarget,
-    input: { readonly reason: OzoneSnapshotReason; readonly label?: string },
+    input: {
+      readonly reason: OzoneSnapshotReason;
+      readonly label?: string;
+      readonly keep?: number;
+    },
   ) {
     const now = yield* DateTime.now;
     const suffix = yield* random.uuidV4().pipe(
@@ -385,6 +409,9 @@ export const make = Effect.gen(function* () {
       Effect.mapError(() => failed("Could not record the snapshot.")),
     );
     if (PRUNED_REASONS.has(input.reason)) yield* prune(target);
+    if (input.reason === "scheduled" && input.keep !== undefined) {
+      yield* pruneScheduled(target, input.keep);
+    }
     return snapshot;
   });
 

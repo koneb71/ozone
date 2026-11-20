@@ -300,6 +300,8 @@ export const OzoneSnapshotReason = Schema.Literals([
   "before-delete",
   "before-migrate",
   "before-deploy",
+  // Taken by the clock, for a production a person asked Ozone to back up.
+  "scheduled",
 ]);
 export type OzoneSnapshotReason = typeof OzoneSnapshotReason.Type;
 
@@ -364,6 +366,31 @@ export const OzoneDataDeleteInput = Schema.Struct({
   lastCopy: Schema.optionalKey(Schema.Literal(true)),
 });
 export type OzoneDataDeleteInput = typeof OzoneDataDeleteInput.Type;
+
+export const OzoneBackupInterval = Schema.Literals(["off", "6h", "daily", "weekly"]);
+export type OzoneBackupInterval = typeof OzoneBackupInterval.Type;
+
+/** How often production is backed up by itself, and how many of those backups are kept. */
+export const OzoneBackupScheduleInput = Schema.Struct({
+  projectId: ProjectId,
+  every: OzoneBackupInterval,
+  keep: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 60 })),
+});
+export type OzoneBackupScheduleInput = typeof OzoneBackupScheduleInput.Type;
+
+export const OzoneBackupStatus = Schema.Struct({
+  every: OzoneBackupInterval,
+  keep: Schema.Int,
+  /** False where Ozone does not run the deployment, or nothing is deployed. */
+  available: Schema.Boolean,
+  whyNot: Schema.NullOr(Schema.String),
+  lastAt: Schema.NullOr(IsoDateTime),
+  /** Null while it is off, and when the next one is due now. */
+  nextAt: Schema.NullOr(IsoDateTime),
+  /** The last scheduled backup that failed, until one works. */
+  failure: Schema.NullOr(Schema.Struct({ at: IsoDateTime, message: Schema.String })),
+});
+export type OzoneBackupStatus = typeof OzoneBackupStatus.Type;
 
 export const OzoneDataDownloadInput = Schema.Struct({
   projectId: ProjectId,
@@ -492,6 +519,8 @@ export const OZONE_WS_METHODS = {
   dataRestore: "ozone.data.restore",
   dataDelete: "ozone.data.delete",
   dataDownload: "ozone.data.download",
+  dataScheduleGet: "ozone.data.schedule.get",
+  dataScheduleSet: "ozone.data.schedule.set",
   buildSubscribe: "ozone.build.subscribe",
   buildApprove: "ozone.build.approve",
   designAnswer: "ozone.design.answer",
@@ -551,6 +580,8 @@ export const OZONE_OPERATE_RPC_SCOPES = {
   [OZONE_WS_METHODS.dataDelete]: AuthOrchestrationOperateScope,
   // Hands out every row of the app's data, which can be real people's.
   [OZONE_WS_METHODS.dataDownload]: AuthOrchestrationOperateScope,
+  // Makes the server back production up by itself from then on.
+  [OZONE_WS_METHODS.dataScheduleSet]: AuthOrchestrationOperateScope,
   // Starts the work of a plan: the same right as sending the lead a message.
   [OZONE_WS_METHODS.buildApprove]: AuthOrchestrationOperateScope,
   // Writes DESIGN.md or changes the app's settings, then wakes the lead.
@@ -592,6 +623,7 @@ export const OZONE_RPC_SCOPES = {
   [OZONE_WS_METHODS.runtimeLogs]: AuthOrchestrationReadScope,
   [OZONE_WS_METHODS.runtimeSubscribe]: AuthOrchestrationReadScope,
   [OZONE_WS_METHODS.dataList]: AuthOrchestrationReadScope,
+  [OZONE_WS_METHODS.dataScheduleGet]: AuthOrchestrationReadScope,
   [OZONE_WS_METHODS.buildSubscribe]: AuthOrchestrationReadScope,
   [OZONE_WS_METHODS.historyList]: AuthOrchestrationReadScope,
   // Secrets' values are never in the list.
@@ -679,6 +711,16 @@ export const OzoneWsRpcs = [
   Rpc.make(OZONE_WS_METHODS.dataDownload, {
     payload: OzoneDataDownloadInput,
     success: OzoneDataDownloadResult,
+    error: OzoneRpcError,
+  }),
+  Rpc.make(OZONE_WS_METHODS.dataScheduleGet, {
+    payload: Schema.Struct({ projectId: ProjectId }),
+    success: OzoneBackupStatus,
+    error: OzoneRpcError,
+  }),
+  Rpc.make(OZONE_WS_METHODS.dataScheduleSet, {
+    payload: OzoneBackupScheduleInput,
+    success: OzoneBackupStatus,
     error: OzoneRpcError,
   }),
   Rpc.make(OZONE_WS_METHODS.buildSubscribe, {

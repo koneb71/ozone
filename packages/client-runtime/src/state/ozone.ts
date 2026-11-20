@@ -93,6 +93,15 @@ export function createOzoneEnvironmentAtoms<R, E>(
       label: "environment-data:ozone:download-snapshot",
       tag: OZONE_WS_METHODS.dataDownload,
     }),
+    backupSchedule: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:ozone:backup-schedule",
+      tag: OZONE_WS_METHODS.dataScheduleGet,
+      staleTimeMs: 0,
+    }),
+    setBackupSchedule: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:ozone:set-backup-schedule",
+      tag: OZONE_WS_METHODS.dataScheduleSet,
+    }),
     history: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:ozone:history",
       tag: OZONE_WS_METHODS.historyList,

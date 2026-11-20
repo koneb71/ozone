@@ -10,6 +10,8 @@ What changed in each release of Ozone, newest first. Downloads are on the
 - Delete a snapshot you no longer need from its menu on the Data page. Ozone warns you when it is
   the only copy of data that was deleted.
 - Download a snapshot as a `.dump` file from the same menu, from any device you use Ozone on.
+- Scheduled backups for a deployed app: every 6 hours, every day or every week, keeping as many
+  as you choose. Turn it on under Production on the Data page.
 
 ### Fixed
 

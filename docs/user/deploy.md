@@ -105,10 +105,26 @@ GitHub under **Settings**, **Source control** first.
   to any of them, with the data from then if you ask.
 - **Monitoring** shows each container's CPU, memory, network and logs when Ozone runs them.
 - **Stop production** takes the app offline and keeps its data for the next deploy.
+- **Scheduled backups**, on the Data page, back production up without you. See below.
 - **Delete deployment**, in the menu beside it, removes production from where it runs. See below.
 - **Deploy from a script** gives the app a URL that redeploys it when called.
 - **Notifications** tells Slack, Discord, Telegram or any webhook how each deploy went.
 - **Build** can deploy by itself whenever a build completes.
+
+## Back production up on a schedule
+
+Ozone backs production up before every deploy and whenever you press **Back up now**. To have it
+done on a schedule too, open the app's **Data** page and, under **Production**, set **Scheduled
+backups** to every 6 hours, every day or every week, and choose how many to keep. It is off until
+you turn it on, and it is offered where Ozone runs the containers: this computer or a server.
+
+- Backups are taken only while Ozone is running. One that came due while it was closed is taken
+  a few minutes after it starts.
+- They are kept on the computer that runs Ozone, with the other snapshots, and older scheduled
+  ones are removed as new ones arrive. Your own snapshots are never removed by this.
+- A production you stopped is not backed up, and nothing is started for it.
+- When a backup fails, for example because the server cannot be reached, the Data page says why
+  and Ozone tries again half an hour later.
 
 ## See and delete deployments
 

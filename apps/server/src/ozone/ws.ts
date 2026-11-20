@@ -6,6 +6,7 @@ import {
   type OzoneAppRestoreInput,
   type OzoneBuild,
   type OzoneBuildApproveInput,
+  type OzoneBackupScheduleInput,
   type OzoneDataDeleteInput,
   type OzoneDataDownloadInput,
   type OzoneDataRestoreInput,
@@ -109,6 +110,10 @@ const make = Effect.gen(function* () {
       ),
     [OZONE_WS_METHODS.dataDownload]: (input: OzoneDataDownloadInput) =>
       input.production === true ? deploys.downloadSnapshot(input) : data.download(input),
+    [OZONE_WS_METHODS.dataScheduleGet]: (input: { readonly projectId: ProjectId }) =>
+      deploys.backupSchedule(input.projectId),
+    [OZONE_WS_METHODS.dataScheduleSet]: (input: OzoneBackupScheduleInput) =>
+      deploys.setBackupSchedule(input),
     [OZONE_WS_METHODS.buildSubscribe]: (input: { readonly threadId: ThreadId }) =>
       Stream.zipLatestWith(
         builds.changes(input.threadId),
@@ -198,6 +203,8 @@ export class OzoneWsHandlers extends Context.Reference<Effect.Success<typeof mak
       [OZONE_WS_METHODS.dataRestore]: () => notProvided,
       [OZONE_WS_METHODS.dataDelete]: () => notProvided,
       [OZONE_WS_METHODS.dataDownload]: () => notProvided,
+      [OZONE_WS_METHODS.dataScheduleGet]: () => notProvided,
+      [OZONE_WS_METHODS.dataScheduleSet]: () => notProvided,
       [OZONE_WS_METHODS.buildSubscribe]: () => Stream.fromEffect(notProvided),
       [OZONE_WS_METHODS.buildApprove]: () => notProvided,
       [OZONE_WS_METHODS.designAnswer]: () => notProvided,

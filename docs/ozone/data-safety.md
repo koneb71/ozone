@@ -83,6 +83,13 @@ volume left in place. Each command runs against an export of the commit that is 
 working tree. An app whose production is running cannot be deleted until a person stops it or
 deletes that deployment.
 
+A person can also have production backed up on a schedule, from the Data page. Three rules keep
+that timer from surprising anyone. It backs up only a production that is running: it never starts
+a stopped database. Its setting lives in the app's `deploy.json` and is stamped with the state
+folder that turned it on, so a copy of the record under another home, such as a dev server seeded
+from real data, reads as off. And scheduled snapshots are pruned by their own count, so they
+never remove a snapshot a person took or an undo point.
+
 Settings, Servers lists every deployment on record (`ozone/apps/<slug>/deploy.json`): where each
 app runs and where it ran before, deleted apps included, with what each machine holds now. Servers
 are only asked about those projects, never searched. **Delete deployment** works where Ozone runs

@@ -3,8 +3,11 @@ import {
   OZONE_MANIFEST_FILE_NAME,
   OzoneAppError,
   OzoneDeployTarget,
+  OzoneBackupInterval,
   OzoneDeployment,
   OzoneRemovedDeployment,
+  type OzoneBackupScheduleInput,
+  type OzoneBackupStatus,
   type OzoneDataDeleteInput,
   type OzoneDataDownloadInput,
   type OzoneDataDownloadResult,
@@ -33,6 +36,7 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -118,6 +122,18 @@ export class AppDeploy extends Context.Service<
     readonly downloadSnapshot: (
       input: OzoneDataDownloadInput,
     ) => Effect.Effect<OzoneDataDownloadResult, OzoneAppError>;
+    /** Whether production is backed up by itself, and when it last was. */
+    readonly backupSchedule: (
+      projectId: ProjectId,
+    ) => Effect.Effect<OzoneBackupStatus, OzoneAppError>;
+    readonly setBackupSchedule: (
+      input: OzoneBackupScheduleInput,
+    ) => Effect.Effect<OzoneBackupStatus, OzoneAppError>;
+    /**
+     * Takes every scheduled backup that is due, for the timer in `ScheduledBackups`. It backs up
+     * only a production that runs: it never starts a database, and never fails.
+     */
+    readonly runDueBackups: Effect.Effect<void>;
     readonly history: (
       projectId: ProjectId,
     ) => Effect.Effect<OzoneDeployHistoryResult, OzoneAppError>;
@@ -182,6 +198,15 @@ const DeployRecord = Schema.Struct({
   deployedAt: Schema.String,
 });
 type DeployRecord = typeof DeployRecord.Type;
+const NO_BACKUPS = { every: "off" as const, keep: 7, home: "" };
+const BACKUP_INTERVAL_MS: Record<Exclude<OzoneBackupInterval, "off">, number> = {
+  "6h": 6 * 60 * 60 * 1000,
+  daily: 24 * 60 * 60 * 1000,
+  weekly: 7 * 24 * 60 * 60 * 1000,
+};
+/** A scheduled backup that failed is tried again after this long, not on every tick. */
+const BACKUP_RETRY_MS = 30 * 60 * 1000;
+
 const DeployFile = Schema.fromJsonString(
   Schema.Struct({
     secrets: Schema.Struct({ authSecret: Schema.String, dbPassword: Schema.String }),
@@ -201,6 +226,16 @@ const DeployFile = Schema.fromJsonString(
     removed: Schema.Array(OzoneRemovedDeployment).pipe(
       Schema.withDecodingDefaultKey(Effect.succeed([])),
     ),
+    /**
+     * Backups the server takes by itself. Kept in this file and not in the app's settings: a dev
+     * server seeded from real data copies the settings, and must never back up real deployments.
+     * `home` is the state folder that turned it on; under any other, it reads as off.
+     */
+    backups: Schema.Struct({
+      every: OzoneBackupInterval,
+      keep: Schema.Int,
+      home: Schema.String,
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(NO_BACKUPS))),
   }),
 );
 type DeployFile = typeof DeployFile.Type;
@@ -352,6 +387,11 @@ const make = Effect.gen(function* () {
   const heldBack = new Map<ProjectId, MigrationReport>();
   /** Deployments being deleted, by app slug: nothing else touches that app's production meanwhile. */
   const removing = new Map<string, string>();
+  /** The scheduled backup that last failed, by app, until one works. */
+  const backupFailures = new Map<
+    ProjectId,
+    { readonly at: string; readonly message: string; readonly retryAt: number }
+  >();
 
   const appsDirectory = path.join(config.stateDir, "ozone", "apps");
   const directoryOfSlug = (slug: string) => path.join(appsDirectory, slug);
@@ -791,6 +831,7 @@ const make = Effect.gen(function* () {
       history,
       webhookToken: stored?.webhookToken ?? null,
       removed: stored?.removed ?? [],
+      backups: stored?.backups ?? NO_BACKUPS,
     });
     yield* dropOldOutput(app, history);
     yield* options.note(
@@ -1465,6 +1506,8 @@ const make = Effect.gen(function* () {
         last: clearsLast ? null : file.last,
         previous: file.previous.filter((known) => !samePlace(known.target, entry.target)),
         webhookToken: clearsLast ? null : file.webhookToken,
+        // Nothing is left there to back up.
+        backups: clearsLast ? NO_BACKUPS : file.backups,
         removed: [
           ...file.removed,
           { target: entry.target, removedAt, snapshotId: snapshot?.id ?? null },
@@ -1501,6 +1544,92 @@ const make = Effect.gen(function* () {
         return (isRegistered ? claim(app.app.projectId, doing, work) : work).pipe(
           Effect.ensuring(Effect.sync(() => removing.delete(slug))),
         );
+      }),
+    );
+  });
+
+  /** When an ISO time was, in milliseconds, or null for one that does not parse. */
+  const millisOf = (iso: string) =>
+    Option.match(DateTime.make(iso), { onNone: () => null, onSome: DateTime.toEpochMillis });
+  const isoOf = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
+  /** The schedule a record carries, read as off under any state folder but the one that set it. */
+  const backupsOf = (record: DeployFile | null) =>
+    record === null || record.backups.home !== config.stateDir ? NO_BACKUPS : record.backups;
+  const newestScheduled = (app: ResolvedApp) =>
+    data
+      .listOf({ projectId: app.app.projectId, folder: path.join(app.app.slug, "production") })
+      .pipe(Effect.map((all) => all.find((snapshot) => snapshot.reason === "scheduled") ?? null));
+
+  const backupStatusOf = Effect.fn("AppDeploy.backupStatusOf")(function* (app: ResolvedApp) {
+    const record = yield* readRecord(app);
+    const last = record?.last ?? null;
+    const whyNot =
+      last === null
+        ? "Deploy the app first."
+        : last.target.dokploy !== null
+          ? "Dokploy keeps this database. Set up its backups there."
+          : last.target.hosted !== null
+            ? "The hosting platform keeps this database. Set up its backups there."
+            : null;
+    const schedule = whyNot === null ? backupsOf(record) : NO_BACKUPS;
+    const lastAt = (yield* newestScheduled(app))?.createdAt ?? null;
+    const lastMillis = lastAt === null ? null : millisOf(lastAt);
+    const failure = backupFailures.get(app.app.projectId) ?? null;
+    return {
+      every: schedule.every,
+      keep: schedule.keep,
+      available: whyNot === null,
+      whyNot,
+      lastAt,
+      nextAt:
+        schedule.every === "off" || lastMillis === null
+          ? null
+          : isoOf(lastMillis + BACKUP_INTERVAL_MS[schedule.every]),
+      failure: failure === null ? null : { at: failure.at, message: failure.message },
+    } satisfies OzoneBackupStatus;
+  });
+
+  const backUpIfDue = Effect.fn("AppDeploy.backUpIfDue")(function* (app: ResolvedApp) {
+    const projectId = app.app.projectId;
+    const record = yield* readRecord(app);
+    const last = record?.last ?? null;
+    const schedule = backupsOf(record);
+    if (last === null || runsElsewhere(last.target) || schedule.every === "off") return;
+    // A deploy, a restore or a delete has production: the next tick tries again.
+    if (inFlight.has(projectId) || removing.has(app.app.slug)) return;
+    const now = yield* Clock.currentTimeMillis;
+    const failure = backupFailures.get(projectId);
+    if (failure !== undefined && now < failure.retryAt) return;
+    const newest = yield* newestScheduled(app);
+    const lastMillis = newest === null ? null : millisOf(newest.createdAt);
+    if (lastMillis !== null && now < lastMillis + BACKUP_INTERVAL_MS[schedule.every]) return;
+
+    const failedWith = (message: string) =>
+      Effect.sync(() => {
+        backupFailures.set(projectId, { at: isoOf(now), message, retryAt: now + BACKUP_RETRY_MS });
+      });
+    const found = yield* probe(last.target.host, [app.app.slug]).pipe(
+      Effect.map((machine) => machine.get(app.app.slug)),
+      Effect.result,
+    );
+    if (found._tag === "Failure") {
+      return yield* failedWith(`Ozone could not reach ${placeOf(last.target)}. ${found.failure}`);
+    }
+    // A person who stopped production stopped its database, and a timer never starts one.
+    if (stateOf(found.success ?? { containerStates: [], volumes: [] }) !== "running") return;
+    yield* claim(
+      projectId,
+      "Backing up the production data.",
+      withDeployed(app, last, (prod) =>
+        data.snapshotOf(prod.dataTarget(last.commitSha), {
+          reason: "scheduled",
+          keep: schedule.keep,
+        }),
+      ),
+    ).pipe(
+      Effect.matchEffect({
+        onSuccess: () => Effect.sync(() => backupFailures.delete(projectId)),
+        onFailure: (error) => failedWith(error.message),
       }),
     );
   });
@@ -1600,6 +1729,38 @@ const make = Effect.gen(function* () {
       return yield* data.downloadOf(
         { projectId: input.projectId, folder: path.join(app.app.slug, "production") },
         input.snapshotId,
+      );
+    }),
+    backupSchedule: Effect.fn("AppDeploy.backupSchedule")(function* (projectId) {
+      return yield* backupStatusOf(yield* registry.resolve(projectId));
+    }),
+    setBackupSchedule: Effect.fn("AppDeploy.setBackupSchedule")(function* (input) {
+      const app = yield* registry.resolve(input.projectId);
+      const status = yield* backupStatusOf(app);
+      if (!status.available) {
+        return yield* failed(status.whyNot ?? "Scheduled backups are not available here.");
+      }
+      yield* updateRecord(app, (file) => ({
+        ...file,
+        backups: { every: input.every, keep: input.keep, home: config.stateDir },
+      }));
+      // What failed under the old schedule says nothing about the new one.
+      backupFailures.delete(input.projectId);
+      return yield* backupStatusOf(app);
+    }),
+    runDueBackups: Effect.gen(function* () {
+      const apps = yield* registry.list.pipe(Effect.orElseSucceed(() => []));
+      yield* Effect.forEach(
+        apps,
+        (app) =>
+          registry.resolve(app.projectId).pipe(
+            Effect.flatMap(backUpIfDue),
+            // One app's unreadable record or folder must not stop the others' backups.
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Ozone could not check an app's scheduled backup", cause),
+            ),
+          ),
+        { discard: true },
       );
     }),
     history: Effect.fn("AppDeploy.history")(function* (projectId) {

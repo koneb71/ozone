@@ -451,6 +451,24 @@ describe("AppData", () => {
       const kept = (yield* data.list(projectId)).map((snapshot) => snapshot.id);
       assert.deepStrictEqual(kept, [...automatic.slice(3).toReversed(), undo.id, manual.id]);
 
+      // Scheduled backups have a count of their own, and push out nothing else.
+      const target = {
+        projectId,
+        folder: "habits-a1b2c3",
+        databases: manifest.data.services,
+        compose: () => Effect.succeed({ code: 0, stdout: "", stderr: "", timedOut: false }),
+        commitSha: Effect.succeed(null),
+      };
+      const scheduled: Array<string> = [];
+      for (let index = 0; index < 4; index++) {
+        yield* TestClock.adjust("1 minute");
+        scheduled.push((yield* data.snapshotOf(target, { reason: "scheduled", keep: 2 })).id);
+      }
+      assert.deepStrictEqual(
+        (yield* data.list(projectId)).map((snapshot) => snapshot.id),
+        [...scheduled.slice(2).toReversed(), ...kept],
+      );
+
       // The safety snapshot a restore takes must not prune the snapshot being restored.
       const oldest = automatic[3] ?? "";
       yield* TestClock.adjust("1 minute");

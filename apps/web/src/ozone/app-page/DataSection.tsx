@@ -26,6 +26,7 @@ import { formatRelativeTimeLabel } from "~/timestampFormat";
 
 import { metaLine, productionSnapshots } from "../appPage.logic";
 import { ozoneEnvironment } from "../state";
+import { BackupSchedule } from "./BackupSchedule";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyRow, SectionRows } from "../ui/SectionRows";
 import { useOzoneCommand } from "../ui/useOzoneCommand";
@@ -38,6 +39,7 @@ const REASON_LABEL: Record<OzoneSnapshot["reason"], string> = {
   "before-delete": "Before deleting data",
   "before-migrate": "Before a migration",
   "before-deploy": "Before a deploy",
+  scheduled: "Scheduled backup",
 };
 
 /**
@@ -173,6 +175,13 @@ function Snapshots(props: {
         ) : undefined
       }
     >
+      {props.production && canChange ? (
+        <BackupSchedule
+          app={props.app}
+          environmentId={props.environmentId}
+          onChanged={snapshots.refresh}
+        />
+      ) : null}
       {canChange ? null : (
         <SettingsRow
           title="Not deployed now"
