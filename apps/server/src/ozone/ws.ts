@@ -6,6 +6,7 @@ import {
   type OzoneAppRestoreInput,
   type OzoneBuild,
   type OzoneBuildApproveInput,
+  type OzoneDataDeleteInput,
   type OzoneDataRestoreInput,
   type OzoneDataSnapshotInput,
   type OzoneDeployLogsInput,
@@ -100,6 +101,11 @@ const make = Effect.gen(function* () {
         : data.snapshot({ ...input, reason: "manual" }),
     [OZONE_WS_METHODS.dataRestore]: (input: OzoneDataRestoreInput) =>
       input.production === true ? deploys.restore(input) : data.restore(input),
+    [OZONE_WS_METHODS.dataDelete]: (input: OzoneDataDeleteInput) =>
+      Effect.as(
+        input.production === true ? deploys.removeSnapshot(input) : data.removeSnapshot(input),
+        {},
+      ),
     [OZONE_WS_METHODS.buildSubscribe]: (input: { readonly threadId: ThreadId }) =>
       Stream.zipLatestWith(
         builds.changes(input.threadId),
@@ -187,6 +193,7 @@ export class OzoneWsHandlers extends Context.Reference<Effect.Success<typeof mak
       [OZONE_WS_METHODS.dataList]: () => notProvided,
       [OZONE_WS_METHODS.dataSnapshot]: () => notProvided,
       [OZONE_WS_METHODS.dataRestore]: () => notProvided,
+      [OZONE_WS_METHODS.dataDelete]: () => notProvided,
       [OZONE_WS_METHODS.buildSubscribe]: () => Stream.fromEffect(notProvided),
       [OZONE_WS_METHODS.buildApprove]: () => notProvided,
       [OZONE_WS_METHODS.designAnswer]: () => notProvided,

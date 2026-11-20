@@ -353,6 +353,18 @@ export const OzoneDataRestoreInput = Schema.Struct({
 });
 export type OzoneDataRestoreInput = typeof OzoneDataRestoreInput.Type;
 
+export const OzoneDataDeleteInput = Schema.Struct({
+  projectId: ProjectId,
+  snapshotId: ShortText,
+  production: Production,
+  /**
+   * A snapshot taken before a delete is the only copy of that data. It goes only when the person
+   * has said they know.
+   */
+  lastCopy: Schema.optionalKey(Schema.Literal(true)),
+});
+export type OzoneDataDeleteInput = typeof OzoneDataDeleteInput.Type;
+
 export const OzoneDataRestoreResult = Schema.Struct({
   /** Taken from the data as it was just before the restore, so the restore can be undone. */
   safety: OzoneSnapshot,
@@ -456,6 +468,7 @@ export const OZONE_WS_METHODS = {
   dataList: "ozone.data.list",
   dataSnapshot: "ozone.data.snapshot",
   dataRestore: "ozone.data.restore",
+  dataDelete: "ozone.data.delete",
   buildSubscribe: "ozone.build.subscribe",
   buildApprove: "ozone.build.approve",
   designAnswer: "ozone.design.answer",
@@ -511,6 +524,8 @@ export const OZONE_OPERATE_RPC_SCOPES = {
   [OZONE_WS_METHODS.dataSnapshot]: AuthOrchestrationOperateScope,
   // Replaces the app's data: only a client that can already change the project may.
   [OZONE_WS_METHODS.dataRestore]: AuthOrchestrationOperateScope,
+  // Removes a copy of the app's data for good. No agent tool does this.
+  [OZONE_WS_METHODS.dataDelete]: AuthOrchestrationOperateScope,
   // Starts the work of a plan: the same right as sending the lead a message.
   [OZONE_WS_METHODS.buildApprove]: AuthOrchestrationOperateScope,
   // Writes DESIGN.md or changes the app's settings, then wakes the lead.
@@ -629,6 +644,11 @@ export const OzoneWsRpcs = [
   Rpc.make(OZONE_WS_METHODS.dataRestore, {
     payload: OzoneDataRestoreInput,
     success: OzoneDataRestoreResult,
+    error: OzoneRpcError,
+  }),
+  Rpc.make(OZONE_WS_METHODS.dataDelete, {
+    payload: OzoneDataDeleteInput,
+    success: Schema.Struct({}),
     error: OzoneRpcError,
   }),
   Rpc.make(OZONE_WS_METHODS.buildSubscribe, {

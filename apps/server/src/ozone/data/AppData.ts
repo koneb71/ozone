@@ -1,6 +1,7 @@
 import {
   OzoneAppError,
   OzoneSnapshot,
+  type OzoneDataDeleteInput,
   type OzoneDataRestoreInput,
   type OzoneDataRestoreResult,
   type OzoneDataService,
@@ -80,6 +81,13 @@ export class AppData extends Context.Service<
       input: OzoneDataRestoreInput,
     ) => Effect.Effect<OzoneDataRestoreResult, OzoneAppError>;
     /**
+     * Deletes one snapshot a person chose. It removes a folder under Ozone's backups and touches
+     * nothing in Docker. One taken before a delete goes only with `lastCopy`.
+     */
+    readonly removeSnapshot: (
+      input: Omit<OzoneDataDeleteInput, "production">,
+    ) => Effect.Effect<void, OzoneAppError>;
+    /**
      * Removes the app's containers, and the volumes its snapshot holds, after that snapshot is
      * kept. The only caller is the "Delete app" flow a person confirmed; production's volumes are
      * Delete deployment's, in `AppDeploy`.
@@ -116,6 +124,10 @@ export class AppData extends Context.Service<
     readonly loadOf: (
       target: DataTarget,
       input: RestoreOfInput,
+    ) => Effect.Effect<void, OzoneAppError>;
+    readonly removeSnapshotOf: (
+      target: Pick<DataTarget, "projectId" | "folder">,
+      input: { readonly snapshotId: string; readonly lastCopy?: true },
     ) => Effect.Effect<void, OzoneAppError>;
   }
 >()("t3/ozone/data/AppData") {}
@@ -241,7 +253,12 @@ export const make = Effect.gen(function* () {
   ) {
     const directory = folderOf(target);
     const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []));
-    const stored = yield* Effect.forEach(names, (name) => readStored(path.join(directory, name)));
+    const stored = yield* Effect.forEach(names, (name) =>
+      readStored(path.join(directory, name)).pipe(
+        // The folder as it is on disk, so a delete never builds a path from what a file claims.
+        Effect.map(Option.map((entry) => ({ ...entry, directory: path.join(directory, name) }))),
+      ),
+    );
     return (
       stored
         .flatMap(Option.toArray)
@@ -423,7 +440,7 @@ export const make = Effect.gen(function* () {
   });
 
   const findStored = Effect.fn("AppData.findStored")(function* (
-    target: DataTarget,
+    target: Pick<DataTarget, "projectId" | "folder">,
     snapshotId: string,
   ) {
     const stored = (yield* listStored(target)).find((entry) => entry.snapshot.id === snapshotId);
@@ -440,6 +457,20 @@ export const make = Effect.gen(function* () {
   });
   const loadIn = Effect.fn("AppData.loadIn")(function* (target: DataTarget, input: RestoreOfInput) {
     yield* restoreStored(target, yield* findStored(target, input.snapshotId), input);
+  });
+  const removeStored = Effect.fn("AppData.removeStored")(function* (
+    target: Pick<DataTarget, "projectId" | "folder">,
+    input: { readonly snapshotId: string; readonly lastCopy?: true },
+  ) {
+    const stored = yield* findStored(target, input.snapshotId);
+    if (stored.snapshot.reason === "before-delete" && input.lastCopy !== true) {
+      return yield* failed(
+        "This snapshot is the only copy of data that was deleted. Confirm that it can go.",
+      );
+    }
+    yield* fs
+      .remove(stored.directory, { recursive: true })
+      .pipe(Effect.mapError(() => failed("Could not delete the snapshot.")));
   });
   /** The app's volumes in Docker that a snapshot holds: its databases'. */
   const dataVolumes = Effect.fn("AppData.dataVolumes")(function* (
@@ -491,6 +522,11 @@ export const make = Effect.gen(function* () {
           working.withPermits(1)(restoreIn(devTarget(app), devRestore(app, input.snapshotId))),
         ),
       );
+    }),
+    removeSnapshot: Effect.fn("AppData.removeSnapshot")(function* (input) {
+      const app = yield* registry.resolve(input.projectId);
+      // Behind a restore that may be reading it.
+      yield* working.withPermits(1)(removeStored(devTarget(app), input));
     }),
     remove: Effect.fn("AppData.remove")(function* (projectId) {
       const app = yield* registry.resolve(projectId);
@@ -569,6 +605,9 @@ export const make = Effect.gen(function* () {
     ),
     loadOf: Effect.fn("AppData.loadOf")((target, input) =>
       toTheEnd(working.withPermits(1)(loadIn(target, input))),
+    ),
+    removeSnapshotOf: Effect.fn("AppData.removeSnapshotOf")((target, input) =>
+      working.withPermits(1)(removeStored(target, input)),
     ),
   });
 });

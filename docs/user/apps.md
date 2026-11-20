@@ -83,7 +83,8 @@ Ask for a change in the same thread to start another build on the same app.
 Open it from Home, or from the app's status bar above the message box.
 
 - **Overview**: the app's address and state, and start, stop, restart and rebuild.
-- **Data**: snapshots of the app's database, and restoring one.
+- **Data**: snapshots of the app's database. Restore one, or delete one you no longer need from
+  its menu.
 - **History**: every finished task. Go back to any of them, code and data together, and undo
   that the same way.
 - **Environment**: settings and secrets for the app. They reach its container and never its code.
@@ -99,6 +100,10 @@ Open it from Home, or from the app's status bar above the message box.
 An app's database lives in a Docker volume that only **Delete app** removes, and only after a
 snapshot. Home can bring a deleted app back with that data. Production's database is apart from
 it, and only **Delete deployment** removes it, also after a snapshot.
+
+Snapshots you take yourself, and the ones taken before a restore or a delete, are kept until you
+delete them. The snapshot taken before an app or a deployment was deleted is the only copy of that
+data, and Ozone says so before it lets you delete it.
 
 A migration that could lose data does not run by itself. Ozone shows you its statements and waits
 until you apply it, after taking a snapshot.

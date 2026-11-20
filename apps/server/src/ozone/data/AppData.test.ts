@@ -374,6 +374,41 @@ describe("AppData", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect(
+    "deletes the snapshot a person chose, and the last copy of deleted data only when told",
+    () =>
+      Effect.gen(function* () {
+        const { data, steps, forget } = yield* makeHarness();
+        const kept = yield* data.snapshot({ projectId, reason: "manual" });
+        yield* TestClock.adjust("1 minute");
+        const chosen = yield* data.snapshot({ projectId, reason: "manual" });
+        yield* TestClock.adjust("1 minute");
+        const undo = yield* data.snapshot({ projectId, reason: "before-delete" });
+        const listed = Effect.map(data.list(projectId), (all) =>
+          all.map((snapshot) => snapshot.id),
+        );
+        yield* forget;
+
+        yield* data.removeSnapshot({ projectId, snapshotId: chosen.id });
+        assert.deepStrictEqual(yield* listed, [undo.id, kept.id]);
+        // A folder under Ozone's backups goes. Docker is asked for nothing.
+        assert.deepStrictEqual(yield* steps, []);
+
+        const refused = yield* Effect.flip(data.removeSnapshot({ projectId, snapshotId: undo.id }));
+        assert.include(refused.message, "only copy");
+        assert.deepStrictEqual(yield* listed, [undo.id, kept.id]);
+        yield* data.removeSnapshot({ projectId, snapshotId: undo.id, lastCopy: true });
+        assert.deepStrictEqual(yield* listed, [kept.id]);
+
+        // A name that is not one of its snapshots reaches no folder at all.
+        const unknown = yield* Effect.flip(
+          data.removeSnapshot({ projectId, snapshotId: "../../apps" }),
+        );
+        assert.strictEqual(unknown.message, "That snapshot no longer exists.");
+        assert.deepStrictEqual(yield* listed, [kept.id]);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("prunes routine snapshots and never one a person relies on", () =>
     Effect.gen(function* () {
       const { data } = yield* makeHarness();

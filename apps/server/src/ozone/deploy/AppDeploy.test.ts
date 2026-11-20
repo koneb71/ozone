@@ -209,6 +209,11 @@ const makeHarness = (
                 target
                   .compose(["exec", "pg_restore", input.snapshotId])
                   .pipe(Effect.andThen(input.restart ?? Effect.void)),
+              removeSnapshotOf: (target, input) =>
+                Ref.update(journal, (all) => [
+                  ...all,
+                  `delete ${input.snapshotId} in ${target.folder}${input.lastCopy === true ? " (last copy)" : ""}`,
+                ]),
             }),
             Layer.mock(AppServers.AppServers)({
               ensureProxy: (host) =>
@@ -402,6 +407,15 @@ it.effect("backs up and restores production from the commit it runs", () =>
       assert.include(call.args.join(" "), "compose.prod.override.yaml");
       assert.strictEqual(call.env?.OZONE_PROD_BIND, "127.0.0.1");
     }
+
+    // A person's delete reaches production's own folder, never development's, and no container.
+    yield* forget;
+    yield* Ref.set(calls, []);
+    yield* deploy.removeSnapshot({ projectId, snapshotId: "snapshot-manual", lastCopy: true });
+    assert.deepStrictEqual(yield* steps, [
+      "delete snapshot-manual in notes-a1b2c3/production (last copy)",
+    ]);
+    assert.deepStrictEqual(yield* Ref.get(calls), []);
   }).pipe(Effect.provide(layerTest)),
 );
 

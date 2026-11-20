@@ -30,7 +30,7 @@ or `apps/server/src/ozone/deploy`.
    They survive the app's containers, its volume, its checkout and the app's own deletion.
 4. **Restoring and deleting are a person's decisions.** They are offered on the app's page and in
    its menus, and a deployment's delete also in Settings, Servers. No MCP tool restores or deletes
-   data. A restore first snapshots the data it is
+   data, or deletes a snapshot. A restore first snapshots the data it is
    about to replace, so it can be undone. A deleted app leaves its last snapshot, its folder and
    a record beside the snapshot, and Home brings it back from those: a project for the folder,
    the same slug, and the snapshot loaded before the app first starts. Volumes still in Docker
@@ -136,6 +136,9 @@ is taken after every task that passes its checks.
   about a month, and Railway removes a trial's volumes after its credit runs out.
 - Routine snapshots, the one after each task and the one before a rebuild, are pruned to the newest
   20 per app. A person's own snapshots and the undo points of a restore or a delete are kept until
-  removed by hand.
+  a person deletes them on the Data page. The one taken before a delete is the only copy of that
+  data, so the server refuses to remove it unless the request says the person knows, which only
+  the dialog that says so sends. Deleting a snapshot removes a folder under Ozone's backups and
+  asks Docker for nothing.
 - Delete app leaves the volumes its snapshot does not hold, such as a `volume` service's data or a
   dependency cache, in Docker. They lose nothing and take disk space until removed by hand.

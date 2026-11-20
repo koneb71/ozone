@@ -5,6 +5,7 @@ import {
   OzoneDeployTarget,
   OzoneDeployment,
   OzoneRemovedDeployment,
+  type OzoneDataDeleteInput,
   type OzoneDataRestoreInput,
   type OzoneDataRestoreResult,
   type OzoneDataSnapshotInput,
@@ -110,6 +111,8 @@ export class AppDeploy extends Context.Service<
     readonly restore: (
       input: OzoneDataRestoreInput,
     ) => Effect.Effect<OzoneDataRestoreResult, OzoneAppError>;
+    /** Deletes one of production's snapshots. They outlive the deployment, so it needs none. */
+    readonly removeSnapshot: (input: OzoneDataDeleteInput) => Effect.Effect<void, OzoneAppError>;
     readonly history: (
       projectId: ProjectId,
     ) => Effect.Effect<OzoneDeployHistoryResult, OzoneAppError>;
@@ -1569,6 +1572,21 @@ const make = Effect.gen(function* () {
               ).pipe(Effect.andThen(startApp(app, prod))),
             }),
           ),
+        ),
+      );
+    }),
+    removeSnapshot: Effect.fn("AppDeploy.removeSnapshot")(function* (input) {
+      const app = yield* registry.resolve(input.projectId);
+      // Not while a deploy or a rollback may be loading it.
+      yield* claim(
+        input.projectId,
+        "Deleting a snapshot of the production data.",
+        data.removeSnapshotOf(
+          { projectId: input.projectId, folder: path.join(app.app.slug, "production") },
+          {
+            snapshotId: input.snapshotId,
+            ...(input.lastCopy === true ? { lastCopy: true as const } : {}),
+          },
         ),
       );
     }),

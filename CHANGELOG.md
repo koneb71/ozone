@@ -5,6 +5,11 @@ What changed in each release of Ozone, newest first. Downloads are on the
 
 ## Unreleased
 
+### Added
+
+- Delete a snapshot you no longer need from its menu on the Data page. Ozone warns you when it is
+  the only copy of data that was deleted.
+
 ### Fixed
 
 - After you delete a deployment, the snapshot of its data stays listed under Data and the

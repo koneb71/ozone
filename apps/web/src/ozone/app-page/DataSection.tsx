@@ -1,5 +1,5 @@
 import type { EnvironmentId, OzoneApp, OzoneSnapshot } from "@t3tools/contracts";
-import { PlusIcon } from "lucide-react";
+import { EllipsisIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -8,6 +8,7 @@ import {
   SettingsSection,
 } from "~/components/settings/settingsLayout";
 import { Button } from "~/components/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
 import { formatBytes } from "~/lib/formatBytes";
 import { useEnvironmentQuery } from "~/state/query";
@@ -62,8 +63,12 @@ function Snapshots(props: {
   const restoreSnapshot = useAtomCommand(ozoneEnvironment.restoreSnapshot, {
     reportFailure: false,
   });
+  const deleteSnapshot = useAtomCommand(ozoneEnvironment.deleteSnapshot, { reportFailure: false });
   const { working, run } = useOzoneCommand();
   const [restoring, setRestoring] = useState<OzoneSnapshot | null>(null);
+  const [deleting, setDeleting] = useState<OzoneSnapshot | null>(null);
+  // Taken before an app or a deployment was deleted: nothing else holds that data.
+  const lastCopy = deleting?.reason === "before-delete";
   const kept = productionSnapshots({
     deployed: props.deployed,
     count: snapshots.data?.snapshots.length ?? null,
@@ -80,6 +85,19 @@ function Snapshots(props: {
       restoreSnapshot({
         environmentId: props.environmentId,
         input: { ...target.input, snapshotId: snapshot.id },
+      }),
+    );
+    snapshots.refresh();
+  };
+  const remove = async (snapshot: OzoneSnapshot) => {
+    await run(snapshot.id, "Could not delete the snapshot", () =>
+      deleteSnapshot({
+        environmentId: props.environmentId,
+        input: {
+          ...target.input,
+          snapshotId: snapshot.id,
+          ...(snapshot.reason === "before-delete" ? { lastCopy: true as const } : {}),
+        },
       }),
     );
     snapshots.refresh();
@@ -136,15 +154,31 @@ function Snapshots(props: {
                 snapshot.commitSha === null ? null : `commit ${snapshot.commitSha.slice(0, 7)}`,
               ])}
               control={
-                <Button
-                  disabled={working !== null || !canChange}
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => setRestoring(snapshot)}
-                >
-                  {working === snapshot.id ? <Spinner /> : null}
-                  Restore
-                </Button>
+                <div className="flex items-center gap-1">
+                  <Button
+                    disabled={working !== null || !canChange}
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => setRestoring(snapshot)}
+                  >
+                    {working === snapshot.id ? <Spinner /> : null}
+                    Restore
+                  </Button>
+                  <Menu>
+                    <MenuTrigger
+                      aria-label={`More for the snapshot from ${formatRelativeTimeLabel(snapshot.createdAt)}`}
+                      disabled={working !== null}
+                      render={<Button size="icon-xs" variant="ghost" />}
+                    >
+                      <EllipsisIcon />
+                    </MenuTrigger>
+                    <MenuPopup align="end">
+                      <MenuItem variant="destructive" onClick={() => setDeleting(snapshot)}>
+                        Delete snapshot
+                      </MenuItem>
+                    </MenuPopup>
+                  </Menu>
+                </div>
               }
             />
           ))
@@ -165,6 +199,27 @@ function Snapshots(props: {
         destructive
         onConfirm={() => {
           if (restoring !== null) void restore(restoring);
+        }}
+      />
+      <ConfirmDialog
+        open={deleting !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null);
+        }}
+        title={
+          lastCopy
+            ? "Delete the only copy of this data?"
+            : `Delete the snapshot from ${deleting === null ? "then" : formatRelativeTimeLabel(deleting.createdAt)}?`
+        }
+        description={
+          lastCopy
+            ? "This snapshot was taken before the data it holds was deleted. Nothing else has that data, and Ozone cannot get it back."
+            : "This copy of the data is removed for good. The data the app has now is not touched."
+        }
+        confirmLabel={lastCopy ? "Delete the only copy" : "Delete snapshot"}
+        destructive
+        onConfirm={() => {
+          if (deleting !== null) void remove(deleting);
         }}
       />
     </SettingsSection>

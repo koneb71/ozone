@@ -53,6 +53,11 @@ describe("RPC authorization scopes", () => {
     expect(requiredScopeForRpcMethod(OZONE_WS_METHODS.deploymentsRemove)).toBe(
       AuthOrchestrationOperateScope,
     );
+    // A snapshot is a copy of the app's data: reading the list is not the right to remove one.
+    expect(requiredScopeForRpcMethod(OZONE_WS_METHODS.dataList)).toBe(AuthOrchestrationReadScope);
+    expect(requiredScopeForRpcMethod(OZONE_WS_METHODS.dataDelete)).toBe(
+      AuthOrchestrationOperateScope,
+    );
   });
 
   it("separates passive terminal observation from operations that can change a shell", () => {
