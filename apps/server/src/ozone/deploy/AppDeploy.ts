@@ -6,6 +6,8 @@ import {
   OzoneDeployment,
   OzoneRemovedDeployment,
   type OzoneDataDeleteInput,
+  type OzoneDataDownloadInput,
+  type OzoneDataDownloadResult,
   type OzoneDataRestoreInput,
   type OzoneDataRestoreResult,
   type OzoneDataSnapshotInput,
@@ -113,6 +115,9 @@ export class AppDeploy extends Context.Service<
     ) => Effect.Effect<OzoneDataRestoreResult, OzoneAppError>;
     /** Deletes one of production's snapshots. They outlive the deployment, so it needs none. */
     readonly removeSnapshot: (input: OzoneDataDeleteInput) => Effect.Effect<void, OzoneAppError>;
+    readonly downloadSnapshot: (
+      input: OzoneDataDownloadInput,
+    ) => Effect.Effect<OzoneDataDownloadResult, OzoneAppError>;
     readonly history: (
       projectId: ProjectId,
     ) => Effect.Effect<OzoneDeployHistoryResult, OzoneAppError>;
@@ -1588,6 +1593,13 @@ const make = Effect.gen(function* () {
             ...(input.lastCopy === true ? { lastCopy: true as const } : {}),
           },
         ),
+      );
+    }),
+    downloadSnapshot: Effect.fn("AppDeploy.downloadSnapshot")(function* (input) {
+      const app = yield* registry.resolve(input.projectId);
+      return yield* data.downloadOf(
+        { projectId: input.projectId, folder: path.join(app.app.slug, "production") },
+        input.snapshotId,
       );
     }),
     history: Effect.fn("AppDeploy.history")(function* (projectId) {

@@ -1,5 +1,11 @@
-import type { EnvironmentId, OzoneApp, OzoneSnapshot } from "@t3tools/contracts";
-import { EllipsisIcon, PlusIcon } from "lucide-react";
+import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
+import type {
+  EnvironmentId,
+  OzoneApp,
+  OzoneDataDownloadResult,
+  OzoneSnapshot,
+} from "@t3tools/contracts";
+import { DownloadIcon, EllipsisIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -7,10 +13,13 @@ import {
   SettingsRow,
   SettingsSection,
 } from "~/components/settings/settingsLayout";
+import { downloadMedia } from "~/components/media/mediaContent";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
+import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { formatBytes } from "~/lib/formatBytes";
+import { useEnvironmentHttpBaseUrl } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
@@ -30,6 +39,26 @@ const REASON_LABEL: Record<OzoneSnapshot["reason"], string> = {
   "before-migrate": "Before a migration",
   "before-deploy": "Before a deploy",
 };
+
+/**
+ * Saves each dump through the server's own link, so it works from whichever machine this window
+ * is on. Returns what went wrong, or null.
+ */
+async function saveDumps(
+  httpBaseUrl: string | null,
+  files: OzoneDataDownloadResult["files"],
+): Promise<string | null> {
+  for (const file of files) {
+    const url = httpBaseUrl === null ? null : resolveAssetUrl(httpBaseUrl, file.relativeUrl);
+    if (url === null) return "Reconnect to this computer and try again.";
+    try {
+      await downloadMedia(url, file.fileName);
+    } catch (cause) {
+      return cause instanceof Error ? cause.message : "The file could not be saved.";
+    }
+  }
+  return null;
+}
 
 /** The app's snapshots, while building and deployed: take one, or put one back. */
 export function DataSection(props: {
@@ -64,6 +93,10 @@ function Snapshots(props: {
     reportFailure: false,
   });
   const deleteSnapshot = useAtomCommand(ozoneEnvironment.deleteSnapshot, { reportFailure: false });
+  const downloadSnapshot = useAtomCommand(ozoneEnvironment.downloadSnapshot, {
+    reportFailure: false,
+  });
+  const httpBaseUrl = useEnvironmentHttpBaseUrl(props.environmentId);
   const { working, run } = useOzoneCommand();
   const [restoring, setRestoring] = useState<OzoneSnapshot | null>(null);
   const [deleting, setDeleting] = useState<OzoneSnapshot | null>(null);
@@ -88,6 +121,25 @@ function Snapshots(props: {
       }),
     );
     snapshots.refresh();
+  };
+  const download = async (snapshot: OzoneSnapshot) => {
+    const result = await run(snapshot.id, "Could not download the snapshot", () =>
+      downloadSnapshot({
+        environmentId: props.environmentId,
+        input: { ...target.input, snapshotId: snapshot.id },
+      }),
+    );
+    if (result._tag !== "Success") return;
+    const problem = await saveDumps(httpBaseUrl, result.value.files);
+    if (problem !== null) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Could not download the snapshot",
+          description: problem,
+        }),
+      );
+    }
   };
   const remove = async (snapshot: OzoneSnapshot) => {
     await run(snapshot.id, "Could not delete the snapshot", () =>
@@ -173,6 +225,10 @@ function Snapshots(props: {
                       <EllipsisIcon />
                     </MenuTrigger>
                     <MenuPopup align="end">
+                      <MenuItem onClick={() => void download(snapshot)}>
+                        <DownloadIcon />
+                        Download
+                      </MenuItem>
                       <MenuItem variant="destructive" onClick={() => setDeleting(snapshot)}>
                         Delete snapshot
                       </MenuItem>

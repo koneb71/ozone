@@ -67,6 +67,8 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 export const ASSET_ROUTE_PREFIX = "/api/assets";
 
 const ASSET_TOKEN_TTL_MS = 60 * 60 * 1000;
+// A dump holds every row of an app's data, so its link lasts only long enough to start a download.
+const OZONE_SNAPSHOT_TOKEN_TTL_MS = 10 * 60 * 1000;
 const PROJECT_FAVICON_TOKEN_BUCKET_MS = 30 * 60 * 1000;
 const HTML_ATTACHMENT_TOKEN_BUCKET_MS = 30 * 60 * 1000;
 const PROJECT_FAVICON_VERSION_PREFIX = "v";
@@ -116,6 +118,16 @@ const PREVIEW_ASSET_EXTENSIONS = new Set([
 ]);
 
 const AssetClaimsSchema = Schema.Union([
+  Schema.Struct({
+    version: Schema.Literal(1),
+    kind: Schema.Literal("ozone-snapshot"),
+    // Under Ozone's backups: the app's folder, the snapshot's folder, and its dump file.
+    folder: Schema.String,
+    snapshot: Schema.String,
+    file: Schema.String,
+    fileName: Schema.String,
+    expiresAt: Schema.Number,
+  }),
   Schema.Struct({
     version: Schema.Literal(1),
     kind: Schema.Literal("workspace-file"),
@@ -892,6 +904,30 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   };
 });
 
+/**
+ * A link to one dump file of an app's snapshot. Not an `AssetResource`: `assets.createUrl` is open
+ * to readers, and only the app builder's own operator request may make one of these.
+ */
+export const issueOzoneSnapshotUrl = Effect.fn("AssetAccess.issueOzoneSnapshotUrl")(
+  function* (input: {
+    readonly folder: string;
+    readonly snapshot: string;
+    readonly file: string;
+    readonly fileName: string;
+  }) {
+    const expiresAt = (yield* Clock.currentTimeMillis) + OZONE_SNAPSHOT_TOKEN_TTL_MS;
+    const encodedPayload = base64UrlEncode(
+      encodeAssetClaims({ version: 1, kind: "ozone-snapshot", ...input, expiresAt }),
+    );
+    const signer = yield* AssetSigner.AssetSigner;
+    const signature = yield* signer.sign(encodedPayload);
+    return {
+      relativeUrl: `${ASSET_ROUTE_PREFIX}/${encodedPayload}.${signature}/${encodeURIComponent(input.fileName)}`,
+      expiresAt,
+    };
+  },
+);
+
 export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   token: string,
   relativePath: string,
@@ -908,6 +944,33 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
 
   const claims = decodeClaims(encodedPayload);
   if (!claims || claims.expiresAt <= (yield* Clock.currentTimeMillis)) return null;
+
+  if (claims.kind === "ozone-snapshot") {
+    const config = yield* ServerConfig.ServerConfig;
+    const path = yield* Path.Path;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const segments = [...claims.folder.split("/"), claims.snapshot, claims.file];
+    // The server signed these, and they still never name anything outside the backups.
+    if (segments.some((segment) => !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(segment))) return null;
+    const root = path.join(config.stateDir, "ozone", "backups");
+    const canonical = yield* Effect.all([
+      fileSystem.realPath(root),
+      fileSystem.realPath(path.join(root, ...segments)),
+    ]).pipe(Effect.option);
+    if (Option.isNone(canonical)) return null;
+    const [canonicalRoot, filePath] = canonical.value;
+    if (!isWithinRoot(path, filePath, canonicalRoot)) return null;
+    const info = yield* fileSystem.stat(filePath).pipe(Effect.option);
+    return Option.isSome(info) && info.value.type === "File"
+      ? ({
+          kind: "file",
+          path: filePath,
+          download: true,
+          fileName: claims.fileName,
+          mimeType: "application/octet-stream",
+        } satisfies ResolvedAsset)
+      : null;
+  }
 
   if (claims.kind === "attachment") {
     const config = yield* ServerConfig.ServerConfig;

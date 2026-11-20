@@ -89,6 +89,10 @@ export function createOzoneEnvironmentAtoms<R, E>(
       label: "environment-data:ozone:delete-snapshot",
       tag: OZONE_WS_METHODS.dataDelete,
     }),
+    downloadSnapshot: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:ozone:download-snapshot",
+      tag: OZONE_WS_METHODS.dataDownload,
+    }),
     history: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:ozone:history",
       tag: OZONE_WS_METHODS.historyList,

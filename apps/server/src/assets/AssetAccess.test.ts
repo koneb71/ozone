@@ -34,7 +34,13 @@ import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { assetFileResponse } from "../http.ts";
-import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
+import {
+  ASSET_ROUTE_PREFIX,
+  issueAssetUrl,
+  issueOzoneSnapshotUrl,
+  readMcpAppHtml,
+  resolveAsset,
+} from "./AssetAccess.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
@@ -265,6 +271,58 @@ describe("AssetAccess", () => {
         expect(yield* resolveAsset(`${token}tampered`, name)).toBeNull();
       }
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "serves an app snapshot's dump only from Ozone's backups, and only for a short while",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const config = yield* ServerConfig.ServerConfig;
+        const snapshot = path.join(
+          config.stateDir,
+          "ozone",
+          "backups",
+          "notes-a1b2c3",
+          "production",
+          "20261121T000000000Z-1a2b3c4d",
+        );
+        yield* fs.makeDirectory(snapshot, { recursive: true });
+        yield* fs.writeFileString(path.join(snapshot, "db.dump"), "PGDMP every row");
+        const tokenOf = (relativeUrl: string) =>
+          relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length).split("/")[0] ?? "";
+        const claim = {
+          folder: "notes-a1b2c3/production",
+          snapshot: "20261121T000000000Z-1a2b3c4d",
+          file: "db.dump",
+          fileName: "notes-a1b2c3-production.dump",
+        };
+
+        const token = tokenOf((yield* issueOzoneSnapshotUrl(claim)).relativeUrl);
+        const asset = yield* resolveAsset(token, claim.fileName);
+        expect(asset).toMatchObject({ kind: "file", download: true, fileName: claim.fileName });
+        if (asset?.kind !== "file") throw new Error("Expected the dump file");
+        const response = HttpServerResponse.toWeb(yield* assetFileResponse(asset));
+        expect(response.headers.get("content-disposition")).toContain("attachment;");
+        expect(yield* Effect.promise(() => response.text())).toBe("PGDMP every row");
+        expect(yield* resolveAsset(`${token}tampered`, claim.fileName)).toBeNull();
+
+        // Even a signed link names nothing outside the backups, and no folder.
+        for (const outside of [
+          { ...claim, folder: "../.." },
+          { ...claim, snapshot: ".." },
+          { ...claim, file: "../../../settings.json" },
+          { ...claim, file: "" },
+        ]) {
+          const link = yield* issueOzoneSnapshotUrl(outside);
+          expect(yield* resolveAsset(tokenOf(link.relativeUrl), claim.fileName)).toBeNull();
+        }
+
+        // A dump holds every row of the app's data, so its link does not last the hour others do.
+        yield* TestClock.adjust("11 minutes");
+        expect(yield* resolveAsset(token, claim.fileName)).toBeNull();
+      }).pipe(Effect.provide(layerTest)),
   );
 
   it.effect("downloads any linked file with the same exact-file identity checks as media", () =>

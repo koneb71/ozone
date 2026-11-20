@@ -58,6 +58,10 @@ describe("RPC authorization scopes", () => {
     expect(requiredScopeForRpcMethod(OZONE_WS_METHODS.dataDelete)).toBe(
       AuthOrchestrationOperateScope,
     );
+    // Its dump holds every row, so a reader gets no link to one.
+    expect(requiredScopeForRpcMethod(OZONE_WS_METHODS.dataDownload)).toBe(
+      AuthOrchestrationOperateScope,
+    );
   });
 
   it("separates passive terminal observation from operations that can change a shell", () => {

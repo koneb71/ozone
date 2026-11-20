@@ -2,6 +2,7 @@ import {
   OzoneAppError,
   OzoneSnapshot,
   type OzoneDataDeleteInput,
+  type OzoneDataDownloadResult,
   type OzoneDataRestoreInput,
   type OzoneDataRestoreResult,
   type OzoneDataService,
@@ -22,6 +23,8 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
+import { issueOzoneSnapshotUrl } from "../../assets/AssetAccess.ts";
+import * as AssetSigner from "../../assets/AssetSigner.ts";
 import * as ServerConfig from "../../config.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as AppRegistry from "../apps/AppRegistry.ts";
@@ -87,6 +90,11 @@ export class AppData extends Context.Service<
     readonly removeSnapshot: (
       input: Omit<OzoneDataDeleteInput, "production">,
     ) => Effect.Effect<void, OzoneAppError>;
+    /** Short-lived links to a snapshot's dump files, which a browser on any machine can save. */
+    readonly download: (input: {
+      readonly projectId: ProjectId;
+      readonly snapshotId: string;
+    }) => Effect.Effect<OzoneDataDownloadResult, OzoneAppError>;
     /**
      * Removes the app's containers, and the volumes its snapshot holds, after that snapshot is
      * kept. The only caller is the "Delete app" flow a person confirmed; production's volumes are
@@ -129,6 +137,10 @@ export class AppData extends Context.Service<
       target: Pick<DataTarget, "projectId" | "folder">,
       input: { readonly snapshotId: string; readonly lastCopy?: true },
     ) => Effect.Effect<void, OzoneAppError>;
+    readonly downloadOf: (
+      target: Pick<DataTarget, "projectId" | "folder">,
+      snapshotId: string,
+    ) => Effect.Effect<OzoneDataDownloadResult, OzoneAppError>;
   }
 >()("t3/ozone/data/AppData") {}
 
@@ -179,6 +191,7 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
   const random = yield* SecureRandom.SecureRandom;
+  const signer = yield* AssetSigner.AssetSigner;
   // One data operation at a time: a restore must never overlap a snapshot of the same database.
   const working = yield* Semaphore.make(1);
   // Per app, so a restore also keeps the app's own starts out. Taken before `working`, never after.
@@ -472,6 +485,38 @@ export const make = Effect.gen(function* () {
       .remove(stored.directory, { recursive: true })
       .pipe(Effect.mapError(() => failed("Could not delete the snapshot.")));
   });
+  const downloadStored = Effect.fn("AppData.downloadStored")(function* (
+    target: Pick<DataTarget, "projectId" | "folder">,
+    snapshotId: string,
+  ) {
+    const stored = yield* findStored(target, snapshotId);
+    // `<slug>` for development, `<slug>/production` for production.
+    const [slug = "app", ...rest] = target.folder.split(path.sep);
+    const where = rest.length === 0 ? "dev" : rest.join("-");
+    const files = yield* Effect.forEach(stored.files, (entry) =>
+      Effect.gen(function* () {
+        const fileName = `${slug}-${where}-${stored.snapshot.id}${
+          stored.files.length > 1 ? `-${entry.service}` : ""
+        }.dump`;
+        const link = yield* issueOzoneSnapshotUrl({
+          folder: [slug, ...rest].join("/"),
+          snapshot: path.basename(stored.directory),
+          file: entry.file,
+          fileName,
+        }).pipe(
+          Effect.provideService(AssetSigner.AssetSigner, signer),
+          Effect.mapError(() => failed("Could not make the download link.")),
+        );
+        const sizeBytes = yield* fs.stat(path.join(stored.directory, entry.file)).pipe(
+          Effect.map((info) => Number(info.size)),
+          Effect.orElseSucceed(() => 0),
+        );
+        return { service: entry.service, fileName, sizeBytes, ...link };
+      }),
+    );
+    if (files.length === 0) return yield* failed("This snapshot holds no data to download.");
+    return { files };
+  });
   /** The app's volumes in Docker that a snapshot holds: its databases'. */
   const dataVolumes = Effect.fn("AppData.dataVolumes")(function* (
     app: AppRegistry.ResolvedApp,
@@ -527,6 +572,10 @@ export const make = Effect.gen(function* () {
       const app = yield* registry.resolve(input.projectId);
       // Behind a restore that may be reading it.
       yield* working.withPermits(1)(removeStored(devTarget(app), input));
+    }),
+    download: Effect.fn("AppData.download")(function* (input) {
+      const app = yield* registry.resolve(input.projectId);
+      return yield* downloadStored(devTarget(app), input.snapshotId);
     }),
     remove: Effect.fn("AppData.remove")(function* (projectId) {
       const app = yield* registry.resolve(projectId);
@@ -608,6 +657,9 @@ export const make = Effect.gen(function* () {
     ),
     removeSnapshotOf: Effect.fn("AppData.removeSnapshotOf")((target, input) =>
       working.withPermits(1)(removeStored(target, input)),
+    ),
+    downloadOf: Effect.fn("AppData.downloadOf")((target, snapshotId) =>
+      downloadStored(target, snapshotId),
     ),
   });
 });

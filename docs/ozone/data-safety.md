@@ -28,6 +28,9 @@ or `apps/server/src/ozone/deploy`.
 3. **Snapshots live outside the app.** [`AppData`](../../apps/server/src/ozone/data/AppData.ts)
    writes them under the server's state directory, in `ozone/backups/<app slug>/<snapshot id>/`.
    They survive the app's containers, its volume, its checkout and the app's own deletion.
+   A person can download one from the Data page: the server signs a link to that one dump file
+   that lasts ten minutes, so it works from another machine. A dump holds every row, so the
+   request needs the right to operate the app, and no agent tool makes such a link.
 4. **Restoring and deleting are a person's decisions.** They are offered on the app's page and in
    its menus, and a deployment's delete also in Settings, Servers. No MCP tool restores or deletes
    data, or deletes a snapshot. A restore first snapshots the data it is

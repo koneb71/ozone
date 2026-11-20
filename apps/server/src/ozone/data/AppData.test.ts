@@ -13,6 +13,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as AssetSigner from "../../assets/AssetSigner.ts";
+import * as PayloadSigner from "../../auth/PayloadSigner.ts";
 import * as ServerConfig from "../../config.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as AppRegistry from "../apps/AppRegistry.ts";
@@ -136,6 +138,10 @@ const makeHarness = (
               }),
           }),
           ServerConfig.layerTest(root, { prefix: "ozone-data-home-" }),
+          Layer.effect(
+            AssetSigner.AssetSigner,
+            PayloadSigner.fromSecret(new Uint8Array(32).fill(7)),
+          ),
         ),
       ),
     );
@@ -406,6 +412,27 @@ describe("AppData", () => {
         );
         assert.strictEqual(unknown.message, "That snapshot no longer exists.");
         assert.deepStrictEqual(yield* listed, [kept.id]);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "hands out a link to each dump of the snapshot asked for, named for where it is from",
+    () =>
+      Effect.gen(function* () {
+        const { data } = yield* makeHarness();
+        const snapshot = yield* data.snapshot({ projectId, reason: "manual" });
+
+        const { files } = yield* data.download({ projectId, snapshotId: snapshot.id });
+        assert.deepStrictEqual(
+          files.map((file) => [file.service, file.fileName, file.sizeBytes]),
+          [["db", `habits-a1b2c3-dev-${snapshot.id}.dump`, "PGDMP data".length]],
+        );
+        assert.match(files[0]?.relativeUrl ?? "", /^\/api\/assets\/[^/]+\/habits-a1b2c3-dev-/);
+        // Production's are kept apart, and the name says so.
+        const production = yield* Effect.flip(
+          data.downloadOf({ projectId, folder: "habits-a1b2c3/production" }, snapshot.id),
+        );
+        assert.strictEqual(production.message, "That snapshot no longer exists.");
       }).pipe(Effect.provide(layerTest)),
   );
 

@@ -83,8 +83,8 @@ Ask for a change in the same thread to start another build on the same app.
 Open it from Home, or from the app's status bar above the message box.
 
 - **Overview**: the app's address and state, and start, stop, restart and rebuild.
-- **Data**: snapshots of the app's database. Restore one, or delete one you no longer need from
-  its menu.
+- **Data**: snapshots of the app's database. Restore one, or use its menu to download it or
+  delete it.
 - **History**: every finished task. Go back to any of them, code and data together, and undo
   that the same way.
 - **Environment**: settings and secrets for the app. They reach its container and never its code.
@@ -104,6 +104,9 @@ it, and only **Delete deployment** removes it, also after a snapshot.
 Snapshots you take yourself, and the ones taken before a restore or a delete, are kept until you
 delete them. The snapshot taken before an app or a deployment was deleted is the only copy of that
 data, and Ozone says so before it lets you delete it.
+
+**Download** saves a snapshot as a `.dump` file, from whichever device you are using Ozone on.
+`pg_restore` loads it into any Postgres database.
 
 A migration that could lose data does not run by itself. Ozone shows you its statements and waits
 until you apply it, after taking a snapshot.

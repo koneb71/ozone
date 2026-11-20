@@ -365,6 +365,28 @@ export const OzoneDataDeleteInput = Schema.Struct({
 });
 export type OzoneDataDeleteInput = typeof OzoneDataDeleteInput.Type;
 
+export const OzoneDataDownloadInput = Schema.Struct({
+  projectId: ProjectId,
+  snapshotId: ShortText,
+  production: Production,
+});
+export type OzoneDataDownloadInput = typeof OzoneDataDownloadInput.Type;
+
+/** One dump file per database, each behind a link that works for a few minutes. */
+export const OzoneDataDownloadResult = Schema.Struct({
+  files: Schema.Array(
+    Schema.Struct({
+      service: Schema.String,
+      fileName: Schema.String,
+      sizeBytes: Schema.Number,
+      /** Relative to the environment's own address, so it works from another machine. */
+      relativeUrl: Schema.String,
+      expiresAt: Schema.Number,
+    }),
+  ),
+});
+export type OzoneDataDownloadResult = typeof OzoneDataDownloadResult.Type;
+
 export const OzoneDataRestoreResult = Schema.Struct({
   /** Taken from the data as it was just before the restore, so the restore can be undone. */
   safety: OzoneSnapshot,
@@ -469,6 +491,7 @@ export const OZONE_WS_METHODS = {
   dataSnapshot: "ozone.data.snapshot",
   dataRestore: "ozone.data.restore",
   dataDelete: "ozone.data.delete",
+  dataDownload: "ozone.data.download",
   buildSubscribe: "ozone.build.subscribe",
   buildApprove: "ozone.build.approve",
   designAnswer: "ozone.design.answer",
@@ -526,6 +549,8 @@ export const OZONE_OPERATE_RPC_SCOPES = {
   [OZONE_WS_METHODS.dataRestore]: AuthOrchestrationOperateScope,
   // Removes a copy of the app's data for good. No agent tool does this.
   [OZONE_WS_METHODS.dataDelete]: AuthOrchestrationOperateScope,
+  // Hands out every row of the app's data, which can be real people's.
+  [OZONE_WS_METHODS.dataDownload]: AuthOrchestrationOperateScope,
   // Starts the work of a plan: the same right as sending the lead a message.
   [OZONE_WS_METHODS.buildApprove]: AuthOrchestrationOperateScope,
   // Writes DESIGN.md or changes the app's settings, then wakes the lead.
@@ -649,6 +674,11 @@ export const OzoneWsRpcs = [
   Rpc.make(OZONE_WS_METHODS.dataDelete, {
     payload: OzoneDataDeleteInput,
     success: Schema.Struct({}),
+    error: OzoneRpcError,
+  }),
+  Rpc.make(OZONE_WS_METHODS.dataDownload, {
+    payload: OzoneDataDownloadInput,
+    success: OzoneDataDownloadResult,
     error: OzoneRpcError,
   }),
   Rpc.make(OZONE_WS_METHODS.buildSubscribe, {
