@@ -58,16 +58,19 @@ it as read, and see how many are left to read." This is the app it built:
     data from then if you ask.
   - **Servers** lists every app Ozone deployed, deleted apps included, and whether it still runs.
     **Delete deployment** removes one from this computer or a server, after saving its data here.
-  - **Monitoring** shows each container's CPU, memory and network, and its logs. **Set up** checks
-    a server, installs Docker there if it has none, and starts the proxy.
+  - **Monitoring** shows each container's CPU, memory and network, and its logs, and can tell you
+    when the deployed app stops answering. **Set up** checks a server, installs Docker there if it
+    has none, and starts the proxy.
+  - **Data** takes, restores, downloads and deletes snapshots, and can back production up on a
+    schedule.
   - A **Dokploy** server, or a **Railway**, **Render**, **Koyeb** or **Vercel** account, can run the
     app instead. Add it once under **Servers** with an API key or token. The host then owns the
     containers and the data. Vercel takes only apps without a database.
   - Those hosts build from a Git repository. When the app has none, **Deploy** offers to create a
     private or public GitHub repository for it in one click.
   - **Build** deploys by itself when a build completes if you ask, **Deploy** gives the app a URL
-    to call from a script, and **Notifications** tells Slack, Discord, Telegram or any webhook how
-    each deploy went.
+    to call from a script, and **Notifications** tells Slack, Discord, Telegram or any webhook about
+    deploys, outages and failed backups.
 - **Chats.** Ask anything and attach PDFs, Word documents, images and other files. Ask a chat
   for an app and it starts one.
 - **Uses your subscription.** Sign in to Claude from Settings. No API key is involved, and an API

@@ -58,6 +58,16 @@ describe("RPC authorization scopes", () => {
     expect(requiredScopeForRpcMethod(OZONE_WS_METHODS.dataDelete)).toBe(
       AuthOrchestrationOperateScope,
     );
+    // The same for asking a deployed app, every minute, whether it answers.
+    expect(requiredScopeForRpcMethod(OZONE_WS_METHODS.deployWatchGet)).toBe(
+      AuthOrchestrationReadScope,
+    );
+    expect(requiredScopeForRpcMethod(OZONE_WS_METHODS.deployWatchSet)).toBe(
+      AuthOrchestrationOperateScope,
+    );
+    expect(requiredScopeForRpcMethod(OZONE_WS_METHODS.notifyEvents)).toBe(
+      AuthOrchestrationOperateScope,
+    );
     // A reader sees the backup schedule. Making the server act by itself takes more.
     expect(requiredScopeForRpcMethod(OZONE_WS_METHODS.dataScheduleGet)).toBe(
       AuthOrchestrationReadScope,

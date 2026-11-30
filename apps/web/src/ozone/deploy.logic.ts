@@ -153,6 +153,29 @@ export function sameTarget(a: OzoneDeployTarget, b: OzoneDeployTarget): boolean 
   );
 }
 
+/** Everything a channel can be told, in the order the dialogs list it. */
+export const NOTIFY_EVENTS: ReadonlyArray<{
+  readonly event: OzoneNotifyEvent;
+  readonly label: string;
+  /** How it reads in a row's list of what the channel hears. */
+  readonly short: string;
+}> = [
+  { event: "deploy.succeeded", label: "A deploy succeeds", short: "deploys" },
+  { event: "deploy.failed", label: "A deploy fails", short: "failed deploys" },
+  { event: "app.down", label: "A deployed app stops answering", short: "outages" },
+  { event: "app.recovered", label: "It answers again", short: "recoveries" },
+  { event: "backup.failed", label: "A scheduled backup fails", short: "failed backups" },
+];
+
+/** What a channel hears, in a few words. */
+export function eventsLabel(events: ReadonlyArray<OzoneNotifyEvent>): string {
+  const heard = NOTIFY_EVENTS.filter(({ event }) => events.includes(event));
+  if (heard.length === NOTIFY_EVENTS.length) return "Everything";
+  if (heard.length === 0) return "Nothing";
+  const text = heard.map(({ short }) => short).join(", ");
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+}
+
 export type ChannelKind = OzoneNotifyChannel["kind"];
 
 export interface ChannelDraft {

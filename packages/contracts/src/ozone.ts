@@ -29,6 +29,7 @@ import {
   OzoneDeployWebhookInput,
   OzoneDeployWebhookResult,
   OzoneNotifyChannel,
+  OzoneNotifyEventsInput,
   OzoneNotifyListResult,
   OzoneNotifyRemoveInput,
   OzoneDeployPlace,
@@ -43,6 +44,8 @@ import {
   OzoneServerReport,
   OzoneServerSetupInput,
   OzoneServersListResult,
+  OzoneWatchSetInput,
+  OzoneWatchStatus,
 } from "./ozoneDeploy.ts";
 
 const ShortText = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
@@ -554,6 +557,9 @@ export const OZONE_WS_METHODS = {
   notifySet: "ozone.notify.set",
   notifyRemove: "ozone.notify.remove",
   notifyTest: "ozone.notify.test",
+  notifyEvents: "ozone.notify.events",
+  deployWatchGet: "ozone.deploy.watch.get",
+  deployWatchSet: "ozone.deploy.watch.set",
   versionCheck: "ozone.version.check",
 } as const;
 
@@ -612,6 +618,9 @@ export const OZONE_OPERATE_RPC_SCOPES = {
   [OZONE_WS_METHODS.notifySet]: AuthOrchestrationOperateScope,
   [OZONE_WS_METHODS.notifyRemove]: AuthOrchestrationOperateScope,
   [OZONE_WS_METHODS.notifyTest]: AuthOrchestrationOperateScope,
+  [OZONE_WS_METHODS.notifyEvents]: AuthOrchestrationOperateScope,
+  // Makes the server call the deployed app every minute from then on.
+  [OZONE_WS_METHODS.deployWatchSet]: AuthOrchestrationOperateScope,
   // It reaches out to GitHub from the server, so a read-only session cannot start it.
   [OZONE_WS_METHODS.versionCheck]: AuthOrchestrationOperateScope,
 } as const;
@@ -637,6 +646,7 @@ export const OZONE_RPC_SCOPES = {
   [OZONE_WS_METHODS.deploymentsList]: AuthOrchestrationReadScope,
   // Channels' secrets are never in the list.
   [OZONE_WS_METHODS.notifyList]: AuthOrchestrationReadScope,
+  [OZONE_WS_METHODS.deployWatchGet]: AuthOrchestrationReadScope,
   // API keys are never in the list.
   [OZONE_WS_METHODS.serversList]: AuthOrchestrationReadScope,
   // A secret's value is never in the list.
@@ -892,6 +902,21 @@ export const OzoneWsRpcs = [
   Rpc.make(OZONE_WS_METHODS.notifyTest, {
     payload: OzoneNotifyRemoveInput,
     success: Schema.Struct({}),
+    error: OzoneRpcError,
+  }),
+  Rpc.make(OZONE_WS_METHODS.notifyEvents, {
+    payload: OzoneNotifyEventsInput,
+    success: OzoneNotifyListResult,
+    error: OzoneRpcError,
+  }),
+  Rpc.make(OZONE_WS_METHODS.deployWatchGet, {
+    payload: Schema.Struct({ projectId: ProjectId }),
+    success: OzoneWatchStatus,
+    error: OzoneRpcError,
+  }),
+  Rpc.make(OZONE_WS_METHODS.deployWatchSet, {
+    payload: OzoneWatchSetInput,
+    success: OzoneWatchStatus,
     error: OzoneRpcError,
   }),
   Rpc.make(OZONE_WS_METHODS.versionCheck, {

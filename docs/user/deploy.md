@@ -103,12 +103,15 @@ GitHub under **Settings**, **Source control** first.
 
 - **Deployments** lists every deploy with its output. When Ozone runs the containers, roll back
   to any of them, with the data from then if you ask.
-- **Monitoring** shows each container's CPU, memory, network and logs when Ozone runs them.
+- **Monitoring** shows each container's CPU, memory, network and logs when Ozone runs them, and
+  can tell you when the app stops answering. See below.
 - **Stop production** takes the app offline and keeps its data for the next deploy.
 - **Scheduled backups**, on the Data page, back production up without you. See below.
 - **Delete deployment**, in the menu beside it, removes production from where it runs. See below.
 - **Deploy from a script** gives the app a URL that redeploys it when called.
-- **Notifications** tells Slack, Discord, Telegram or any webhook how each deploy went.
+- **Notifications** tells Slack, Discord, Telegram or any webhook how each deploy went, when a
+  deployed app goes down or comes back, and when a scheduled backup fails. Each channel chooses
+  what it hears: open its menu and select **Choose events**.
 - **Build** can deploy by itself whenever a build completes.
 
 ## Back production up on a schedule
@@ -125,6 +128,20 @@ you turn it on, and it is offered where Ozone runs the containers: this computer
 - A production you stopped is not backed up, and nothing is started for it.
 - When a backup fails, for example because the server cannot be reached, the Data page says why
   and Ozone tries again half an hour later.
+
+## Know when an app goes down
+
+On the app's **Monitoring** page, under **Availability**, turn on **Tell me when it stops
+answering**. While Ozone is running, it asks the app's health address once a minute. After three
+misses in a row it tells your notification channels, and it tells them again when the app is back.
+It is off until you turn it on, and it works wherever the app is deployed, hosting platforms
+included.
+
+- It needs a channel that hears these events. Channels you added before have to be given them:
+  **Notifications**, the channel's menu, **Choose events**.
+- Nothing is said while you deploy, restore or delete, or after you press **Stop production**.
+- Ozone only calls your app's own address. When Ozone is not running, nothing is watched, and it
+  does not report outages it did not see.
 
 ## See and delete deployments
 

@@ -122,6 +122,18 @@ export class AppDeploy extends Context.Service<
     readonly downloadSnapshot: (
       input: OzoneDataDownloadInput,
     ) => Effect.Effect<OzoneDataDownloadResult, OzoneAppError>;
+    /**
+     * What to ask to learn whether production answers, or null when nothing is deployed. `paused`
+     * says why asking now would mislead: it is being changed, or a person stopped it.
+     */
+    readonly watchTarget: (projectId: ProjectId) => Effect.Effect<
+      {
+        readonly name: string;
+        readonly url: string;
+        readonly paused: string | null;
+      } | null,
+      OzoneAppError
+    >;
     /** Whether production is backed up by itself, and when it last was. */
     readonly backupSchedule: (
       projectId: ProjectId,
@@ -225,6 +237,10 @@ const DeployFile = Schema.fromJsonString(
     /** Deployments a person deleted, oldest first. */
     removed: Schema.Array(OzoneRemovedDeployment).pipe(
       Schema.withDecodingDefaultKey(Effect.succeed([])),
+    ),
+    /** When a person stopped production, until the next deploy. Nothing is alarmed about it. */
+    stoppedAt: Schema.NullOr(Schema.String).pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed(null)),
     ),
     /**
      * Backups the server takes by itself. Kept in this file and not in the app's settings: a dev
@@ -831,6 +847,7 @@ const make = Effect.gen(function* () {
       history,
       webhookToken: stored?.webhookToken ?? null,
       removed: stored?.removed ?? [],
+      stoppedAt: stored?.stoppedAt ?? null,
       backups: stored?.backups ?? NO_BACKUPS,
     });
     yield* dropOldOutput(app, history);
@@ -858,6 +875,7 @@ const make = Effect.gen(function* () {
       yield* updateRecord(app, (file) => ({
         ...file,
         last: { target, url, commitSha, deployedAt: finishedAt },
+        stoppedAt: null,
         previous: known.filter((record) => !samePlace(record.target, target)),
         history: withDeployment(file.history, {
           ...deployment,
@@ -1508,6 +1526,7 @@ const make = Effect.gen(function* () {
         webhookToken: clearsLast ? null : file.webhookToken,
         // Nothing is left there to back up.
         backups: clearsLast ? NO_BACKUPS : file.backups,
+        stoppedAt: clearsLast ? null : file.stoppedAt,
         removed: [
           ...file.removed,
           { target: entry.target, removedAt, snapshotId: snapshot?.id ?? null },
@@ -1604,10 +1623,19 @@ const make = Effect.gen(function* () {
     const lastMillis = newest === null ? null : millisOf(newest.createdAt);
     if (lastMillis !== null && now < lastMillis + BACKUP_INTERVAL_MS[schedule.every]) return;
 
-    const failedWith = (message: string) =>
-      Effect.sync(() => {
-        backupFailures.set(projectId, { at: isoOf(now), message, retryAt: now + BACKUP_RETRY_MS });
+    const failedWith = Effect.fn("AppDeploy.backupFailed")(function* (message: string) {
+      backupFailures.set(projectId, { at: isoOf(now), message, retryAt: now + BACKUP_RETRY_MS });
+      // Once for a run of failures: the Data page shows the rest.
+      if (failure !== undefined) return;
+      yield* notifier.notify({
+        event: "backup.failed",
+        app: app.app.name,
+        title: `The scheduled backup of ${app.app.name} failed.`,
+        detail: message.slice(0, 600),
+        url: null,
+        commitSha: null,
       });
+    });
     const found = yield* probe(last.target.host, [app.app.slug]).pipe(
       Effect.map((machine) => machine.get(app.app.slug)),
       Effect.result,
@@ -1643,12 +1671,19 @@ const make = Effect.gen(function* () {
     ),
     stop: Effect.fn("AppDeploy.stop")(function* (projectId) {
       const { app, last } = yield* deployed(projectId);
+      // A person took it offline: whatever watches production must not call that an outage.
+      const stopped = Effect.gen(function* () {
+        const stoppedAt = DateTime.formatIso(yield* DateTime.now);
+        yield* updateRecord(app, (file) => ({ ...file, stoppedAt })).pipe(Effect.ignore);
+      });
       if (last.target.dokploy !== null) {
         yield* dokploy.stop(app, last.target.dokploy);
+        yield* stopped;
         return yield* statusOf(app);
       }
       if (last.target.hosted !== null) {
         yield* hosted.stop(app, last.target.hosted);
+        yield* stopped;
         return yield* statusOf(app);
       }
       const output = yield* docker
@@ -1663,7 +1698,23 @@ const make = Effect.gen(function* () {
           `Docker could not stop it: ${(output.stderr.trim() || output.stdout.trim()).slice(-OUTPUT_TAIL)}`,
         );
       }
+      yield* stopped;
       return yield* statusOf(app);
+    }),
+    watchTarget: Effect.fn("AppDeploy.watchTarget")(function* (projectId) {
+      const app = yield* registry.resolve(projectId);
+      const record = yield* readRecord(app);
+      const last = record?.last ?? null;
+      if (record === null || last === null) return null;
+      const health = app.manifest.runtime.healthPath;
+      return {
+        name: app.app.name,
+        url: `${last.url.replace(/\/+$/, "")}${health.startsWith("/") ? health : `/${health}`}`,
+        paused:
+          inFlight.get(projectId) ??
+          removing.get(app.app.slug) ??
+          (record.stoppedAt === null ? null : "You stopped production."),
+      };
     }),
     snapshots: Effect.fn("AppDeploy.snapshots")(function* (projectId) {
       const app = yield* registry.resolve(projectId);

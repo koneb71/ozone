@@ -43,8 +43,16 @@ export class Notifier extends Context.Service<
     readonly remove: (id: string) => Effect.Effect<OzoneNotifyListResult, OzoneAppError>;
     /** Sends a test message; fails with what the service answered. */
     readonly test: (id: string) => Effect.Effect<void, OzoneAppError>;
-    /** Never fails: a channel that is down must not fail what it reports on. */
-    readonly notify: (notice: Notice) => Effect.Effect<void>;
+    /** Changes what a channel hears, and keeps where it goes. */
+    readonly setEvents: (
+      id: string,
+      events: ReadonlyArray<OzoneNotifyEvent>,
+    ) => Effect.Effect<OzoneNotifyListResult, OzoneAppError>;
+    /**
+     * Never fails: a channel that is down must not fail what it reports on. Returns how many
+     * channels took the message, so a caller knows whether anyone was told.
+     */
+    readonly notify: (notice: Notice) => Effect.Effect<number>;
   }
 >()("t3/ozone/deploy/Notifier") {}
 
@@ -189,6 +197,19 @@ const make = Effect.gen(function* () {
         }),
       ),
     ),
+    setEvents: Effect.fn("Notifier.setEvents")((id, events) =>
+      writing.withPermits(1)(
+        Effect.gen(function* () {
+          const channels = yield* read;
+          if (!channels.some((entry) => entry.id === id)) {
+            return yield* failed("That channel no longer exists.");
+          }
+          const next = channels.map((entry) => (entry.id === id ? { ...entry, events } : entry));
+          yield* write(next);
+          return listed(next);
+        }),
+      ),
+    ),
     remove: Effect.fn("Notifier.remove")((id) =>
       writing.withPermits(1)(
         Effect.gen(function* () {
@@ -221,17 +242,21 @@ const make = Effect.gen(function* () {
             channels.filter((channel) => channel.events.includes(notice.event)),
             (channel) =>
               send(channel, notice).pipe(
+                Effect.as(1),
                 Effect.catch((cause) =>
                   Effect.logWarning("Ozone could not send a notification", {
                     channel: destinationOf(channel),
                     cause,
-                  }),
+                  }).pipe(Effect.as(0)),
                 ),
               ),
-            { concurrency: 4, discard: true },
+            { concurrency: 4 },
           ),
         ),
-        Effect.catch((cause) => Effect.logWarning("Ozone could not read its notifications", cause)),
+        Effect.map((sent) => sent.reduce((total, count) => total + count, 0)),
+        Effect.catch((cause) =>
+          Effect.logWarning("Ozone could not read its notifications", cause).pipe(Effect.as(0)),
+        ),
       ),
     ),
   });

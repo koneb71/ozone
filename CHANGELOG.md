@@ -12,6 +12,10 @@ What changed in each release of Ozone, newest first. Downloads are on the
 - Download a snapshot as a `.dump` file from the same menu, from any device you use Ozone on.
 - Scheduled backups for a deployed app: every 6 hours, every day or every week, keeping as many
   as you choose. Turn it on under Production on the Data page.
+- Ozone can tell you when a deployed app stops answering, and when it is back. Turn it on under
+  Availability on the app's Monitoring page.
+- Notification channels can also hear outages, recoveries and failed scheduled backups. Choose
+  what each one hears from its menu, without entering its address again.
 
 ### Fixed
 

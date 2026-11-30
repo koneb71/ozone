@@ -53,6 +53,11 @@ export function OverviewSection(props: {
         : ozoneEnvironment.buildStatus({ environmentId, input: { threadId: latest.id } }),
     ).data ?? null;
   const headline = buildHeadline(build);
+  const watch = useEnvironmentQuery(
+    props.deploy.status?.target == null
+      ? null
+      : ozoneEnvironment.watch({ environmentId, input: { projectId: app.projectId } }),
+  ).data;
   const deploy = props.deploy.status;
   const [confirmMigration, setConfirmMigration] = useState(false);
   const migration = runtime.status?.migration ?? null;
@@ -162,6 +167,29 @@ export function OverviewSection(props: {
               }
               control={<DeployButton deploy={props.deploy} />}
             />
+            {watch?.state === "down" ? (
+              <SettingsRow
+                title={
+                  <span className="flex items-center gap-2">
+                    <StatusDot tone="error" label="Not answering" />
+                    Not answering
+                  </span>
+                }
+                description={metaLine([
+                  watch.reason,
+                  watch.since === null ? null : `since ${formatRelativeTimeLabel(watch.since)}`,
+                ])}
+                control={
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => void openPage(environmentId, app.projectId, "monitoring")}
+                  >
+                    Monitoring
+                  </Button>
+                }
+              />
+            ) : null}
             {deploy.url === null ? null : (
               <SiteAddressRow url={deploy.url} environmentId={environmentId} />
             )}

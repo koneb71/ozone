@@ -5,6 +5,7 @@ import type { OzoneDeployStatus, OzoneSavedServer } from "@t3tools/contracts";
 import {
   channelFromDraft,
   deployActionOf,
+  eventsLabel,
   isDeployable,
   sameTarget,
   remoteNeedOf,
@@ -22,6 +23,25 @@ const draft = (extra: Partial<ChannelDraft>): ChannelDraft => ({
   chatId: "",
   events: ["deploy.failed"],
   ...extra,
+});
+
+describe("eventsLabel", () => {
+  it("says what a channel hears in a few words", () => {
+    expect(
+      eventsLabel([
+        "deploy.succeeded",
+        "deploy.failed",
+        "app.down",
+        "app.recovered",
+        "backup.failed",
+      ]),
+    ).toBe("Everything");
+    expect(eventsLabel([])).toBe("Nothing");
+    // In the dialogs' order, whatever order they were saved in.
+    expect(eventsLabel(["app.recovered", "deploy.failed", "app.down"])).toBe(
+      "Failed deploys, outages, recoveries",
+    );
+  });
 });
 
 describe("siteAddress", () => {

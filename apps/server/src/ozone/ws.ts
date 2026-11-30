@@ -22,6 +22,8 @@ import {
   type OzoneDesignAnswerInput,
   type OzoneDesignProposal,
   type OzoneNotifyChannel,
+  type OzoneNotifyEventsInput,
+  type OzoneWatchSetInput,
   type OzoneServerAddInput,
   type OzoneServerInput,
   type OzoneServerRemoveInput,
@@ -52,6 +54,7 @@ import * as AppData from "./data/AppData.ts";
 import * as AppDeploy from "./deploy/AppDeploy.ts";
 import * as AppServers from "./deploy/AppServers.ts";
 import * as Notifier from "./deploy/Notifier.ts";
+import * as ProductionWatch from "./deploy/ProductionWatch.ts";
 import * as SavedServers from "./deploy/SavedServers.ts";
 import * as AppEnv from "./env/AppEnv.ts";
 import * as AppHistory from "./history/AppHistory.ts";
@@ -70,6 +73,7 @@ const make = Effect.gen(function* () {
   const deploys = yield* AppDeploy.AppDeploy;
   const servers = yield* AppServers.AppServers;
   const notifier = yield* Notifier.Notifier;
+  const watch = yield* ProductionWatch.ProductionWatch;
   const saved = yield* SavedServers.SavedServers;
   const release = yield* OzoneRelease.OzoneRelease;
   const buildSnapshot = (build: OzoneBuild | null, proposal: OzoneDesignProposal | null) => ({
@@ -171,6 +175,11 @@ const make = Effect.gen(function* () {
     [OZONE_WS_METHODS.serversKey]: () => saved.key,
     [OZONE_WS_METHODS.notifyList]: () => notifier.list,
     [OZONE_WS_METHODS.notifySet]: (input: OzoneNotifyChannel) => notifier.set(input),
+    [OZONE_WS_METHODS.notifyEvents]: (input: OzoneNotifyEventsInput) =>
+      notifier.setEvents(input.id, input.events),
+    [OZONE_WS_METHODS.deployWatchGet]: (input: { readonly projectId: ProjectId }) =>
+      watch.status(input.projectId),
+    [OZONE_WS_METHODS.deployWatchSet]: (input: OzoneWatchSetInput) => watch.set(input),
     [OZONE_WS_METHODS.notifyRemove]: (input: { readonly id: string }) => notifier.remove(input.id),
     [OZONE_WS_METHODS.notifyTest]: (input: { readonly id: string }) =>
       Effect.as(notifier.test(input.id), {}),
@@ -236,6 +245,9 @@ export class OzoneWsHandlers extends Context.Reference<Effect.Success<typeof mak
       [OZONE_WS_METHODS.serversKey]: () => notProvided,
       [OZONE_WS_METHODS.notifyList]: () => notProvided,
       [OZONE_WS_METHODS.notifySet]: () => notProvided,
+      [OZONE_WS_METHODS.notifyEvents]: () => notProvided,
+      [OZONE_WS_METHODS.deployWatchGet]: () => notProvided,
+      [OZONE_WS_METHODS.deployWatchSet]: () => notProvided,
       [OZONE_WS_METHODS.notifyRemove]: () => notProvided,
       [OZONE_WS_METHODS.notifyTest]: () => notProvided,
       [OZONE_WS_METHODS.versionCheck]: () => notProvided,

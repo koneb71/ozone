@@ -85,6 +85,14 @@ it.effect("keeps channels' secrets in a file only the server reads, and never sh
       (yield* notifier.list).channels.map((channel) => channel.name),
       ["Ops", "Phone"],
     );
+    // What a channel hears changes without its secret being asked for again, or lost.
+    const heard = yield* notifier.setEvents("phone", ["app.down", "app.recovered"]);
+    assert.deepStrictEqual(heard.channels.find((channel) => channel.id === "phone")?.events, [
+      "app.down",
+      "app.recovered",
+    ]);
+    assert.include(yield* fs.readFileString(file), "abc-DEF");
+    assert.include((yield* Effect.flip(notifier.setEvents("gone", []))).message, "no longer");
     assert.deepStrictEqual(
       (yield* notifier.remove("team")).channels.map((c) => c.id),
       ["phone"],
@@ -103,8 +111,8 @@ it.effect("sends each event to the channels that asked for it, and survives one 
       sent.map((request) => request.url),
       ["https://api.telegram.org/bot123456:abc-DEF/sendMessage"],
     );
-    // Slack answers 500: the deploy that is reported does not fail for it.
-    yield* notifier.notify(failedDeploy);
+    // Slack answers 500: the deploy that is reported does not fail for it, and only one heard.
+    assert.strictEqual(yield* notifier.notify(failedDeploy), 1);
     assert.strictEqual(sent.length, 3);
     const slackBody = JSON.parse(
       sent.find((request) => request.url.includes("slack"))?.body ?? "{}",

@@ -20,6 +20,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { ozoneEnvironment } from "../state";
 import { OutputView } from "../ui/OutputView";
 import { EmptyRow, SectionRows } from "../ui/SectionRows";
+import { AvailabilitySection } from "./Availability";
 import { ServerSection } from "./ServerRows";
 import type { AppDeploy } from "./useAppDeploy";
 
@@ -74,6 +75,7 @@ export function MonitoringSection(props: {
 
   return (
     <SettingsPageContainer width="wide">
+      <AvailabilitySection app={props.app} environmentId={props.environmentId} />
       <SettingsSection title="Containers">
         <SectionRows
           items={metrics.data === null ? null : containers}

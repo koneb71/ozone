@@ -237,7 +237,7 @@ const makeHarness = (
               list: Effect.succeed({ servers: options.servers ?? [] }),
             }),
             Layer.mock(Notifier.Notifier)({
-              notify: (notice) => Ref.update(notices, (all) => [...all, notice]),
+              notify: (notice) => Ref.update(notices, (all) => [...all, notice]).pipe(Effect.as(1)),
             }),
             // Behind a TLS-intercepting proxy, the host names its certificate bundle.
             Layer.succeed(
@@ -335,9 +335,19 @@ it.effect("deploys to this machine: builds, starts its own database, migrates, t
     ]);
     assert.strictEqual(yield* fs.readFileString(overridePath), first);
 
+    // What watches production asks its health address, and is told when silence is expected.
+    assert.deepInclude(yield* deploy.watchTarget(projectId), {
+      url: "http://localhost:42005/api/health",
+      paused: null,
+    });
     // Stopping keeps the data; nothing in a deploy asks Docker to remove any.
     assert.strictEqual((yield* deploy.stop(projectId)).state, "stopped");
     assert.isFalse((yield* Ref.get(calls)).some((call) => DockerCli.removesData(call.args)));
+    // A person stopped it, so nothing calls that an outage until the next deploy.
+    assert.strictEqual((yield* deploy.watchTarget(projectId))?.paused, "You stopped production.");
+    yield* deploy.deploy({ projectId, target: here });
+    assert.isNull((yield* deploy.watchTarget(projectId))?.paused);
+    yield* deploy.stop(projectId);
 
     // Settings Ozone cannot read are never replaced: new secrets would lock production out of
     // the database it already has.
@@ -429,7 +439,7 @@ it.effect("backs up and restores production from the commit it runs", () =>
 
 it.effect("backs production up on the schedule a person set, and only while it runs", () =>
   Effect.gen(function* () {
-    const { deploy, prodAt, steps, forget, fs, path, directory } = yield* makeHarness();
+    const { deploy, prodAt, steps, forget, notices, fs, path, directory } = yield* makeHarness();
     const running = {
       containers: "notes-a1b2c3-prod\trunning\n",
       volumes: "notes-a1b2c3-prod_pgdata\tnotes-a1b2c3-prod\n",
@@ -477,6 +487,13 @@ it.effect("backs production up on the schedule a person set, and only while it r
     yield* deploy.runDueBackups;
     assert.deepStrictEqual(yield* steps, ["probe containers"]);
     assert.include((yield* deploy.backupSchedule(projectId)).failure?.message ?? "", "reach");
+    // Said to the channels once for the run of failures, not at every try.
+    assert.deepStrictEqual(
+      (yield* Ref.get(notices))
+        .map((notice) => notice.event)
+        .filter((event) => event !== "deploy.succeeded"),
+      ["backup.failed"],
+    );
     yield* Ref.set(prodAt, new Map([["here", running]]));
     yield* TestClock.adjust("31 minutes");
     yield* forget;

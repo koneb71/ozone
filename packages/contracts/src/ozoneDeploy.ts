@@ -390,7 +390,13 @@ export const OzoneServerKeyResult = Schema.Struct({
 });
 export type OzoneServerKeyResult = typeof OzoneServerKeyResult.Type;
 
-export const OzoneNotifyEvent = Schema.Literals(["deploy.succeeded", "deploy.failed"]);
+export const OzoneNotifyEvent = Schema.Literals([
+  "deploy.succeeded",
+  "deploy.failed",
+  "backup.failed",
+  "app.down",
+  "app.recovered",
+]);
 export type OzoneNotifyEvent = typeof OzoneNotifyEvent.Type;
 
 const ChannelBase = {
@@ -430,4 +436,32 @@ export const OzoneNotifyListResult = Schema.Struct({
 });
 export type OzoneNotifyListResult = typeof OzoneNotifyListResult.Type;
 export const OzoneNotifyRemoveInput = Schema.Struct({ id: Id });
+/** Changes what a channel hears without asking for its secret again. */
+export const OzoneNotifyEventsInput = Schema.Struct({
+  id: Id,
+  events: Schema.Array(OzoneNotifyEvent),
+});
+export type OzoneNotifyEventsInput = typeof OzoneNotifyEventsInput.Type;
+
+export const OzoneWatchState = Schema.Literals(["off", "paused", "checking", "up", "down"]);
+export type OzoneWatchState = typeof OzoneWatchState.Type;
+
+/** Whether Ozone keeps asking a deployed app if it answers, and what it last heard. */
+export const OzoneWatchStatus = Schema.Struct({
+  enabled: Schema.Boolean,
+  state: OzoneWatchState,
+  /** The address it asks, or null when nothing is deployed. */
+  url: Schema.NullOr(Schema.String),
+  /** Since when it has been down, or up again. */
+  since: Schema.NullOr(IsoDateTime),
+  checkedAt: Schema.NullOr(IsoDateTime),
+  /** Why it is down or not being asked, as far as Ozone can tell. */
+  reason: Schema.NullOr(Schema.String),
+  /** How many notification channels are told when it goes down. */
+  hears: Schema.Int,
+});
+export type OzoneWatchStatus = typeof OzoneWatchStatus.Type;
+
+export const OzoneWatchSetInput = Schema.Struct({ projectId: ProjectId, enabled: Schema.Boolean });
+export type OzoneWatchSetInput = typeof OzoneWatchSetInput.Type;
 export type OzoneNotifyRemoveInput = typeof OzoneNotifyRemoveInput.Type;

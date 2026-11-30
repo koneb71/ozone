@@ -26,6 +26,7 @@ import * as GitHubDeployKeys from "./deploy/GitHubDeployKeys.ts";
 import * as HostedDeploy from "./deploy/HostedDeploy.ts";
 import * as HostDrivers from "./deploy/hosts/drivers.ts";
 import * as Notifier from "./deploy/Notifier.ts";
+import * as ProductionWatch from "./deploy/ProductionWatch.ts";
 import * as SavedServers from "./deploy/SavedServers.ts";
 import * as ScheduledBackups from "./deploy/ScheduledBackups.ts";
 import * as SshAccess from "./deploy/SshAccess.ts";
@@ -45,7 +46,13 @@ import * as OzoneWs from "./ws.ts";
  * Ozone's services, shared by its WebSocket handlers and its MCP tools. The checks are here and
  * not with the conductor: they run as jobs of the server, whoever asked for them.
  */
-export const layer = Layer.mergeAll(OzoneWs.layer, AutoDeploy.layer, ScheduledBackups.layer).pipe(
+export const layer = Layer.mergeAll(
+  OzoneWs.layer,
+  AutoDeploy.layer,
+  ScheduledBackups.layer,
+  ProductionWatch.layerTimer,
+).pipe(
+  Layer.provideMerge(ProductionWatch.layer),
   Layer.provideMerge(OzoneApps.layer),
   Layer.provideMerge(
     Layer.mergeAll(

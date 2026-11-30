@@ -38,26 +38,46 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { metaLine } from "../appPage.logic";
-import { channelFromDraft, DEFAULT_NAME, type ChannelKind } from "../deploy.logic";
+import {
+  channelFromDraft,
+  DEFAULT_NAME,
+  eventsLabel,
+  NOTIFY_EVENTS,
+  type ChannelKind,
+} from "../deploy.logic";
 import { ozoneEnvironment } from "../state";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyRow, SectionRows } from "../ui/SectionRows";
 import { useOzoneCommand } from "../ui/useOzoneCommand";
 
-const EVENTS: ReadonlyArray<{ readonly event: OzoneNotifyEvent; readonly label: string }> = [
-  { event: "deploy.succeeded", label: "A deploy succeeds" },
-  { event: "deploy.failed", label: "A deploy fails" },
-];
 const KINDS: ReadonlyArray<ChannelKind> = ["slack", "discord", "telegram", "webhook"];
 
-const eventsLabel = (events: ReadonlyArray<OzoneNotifyEvent>) =>
-  events.length === EVENTS.length
-    ? "Every deploy"
-    : events[0] === "deploy.failed"
-      ? "Failed deploys"
-      : "Successful deploys";
+/** The checkboxes of what a channel hears, in the add dialog and in the one that changes it. */
+function EventChoices(props: {
+  readonly events: ReadonlyArray<OzoneNotifyEvent>;
+  readonly onChange: (events: ReadonlyArray<OzoneNotifyEvent>) => void;
+}) {
+  return (
+    <fieldset className="grid gap-2">
+      <legend className="mb-1.5 font-medium text-sm">Tell it when</legend>
+      {NOTIFY_EVENTS.map(({ event, label }) => (
+        <label key={event} className="flex items-center gap-2 text-sm">
+          <Checkbox
+            checked={props.events.includes(event)}
+            onCheckedChange={(on) =>
+              props.onChange(
+                on ? [...props.events, event] : props.events.filter((entry) => entry !== event),
+              )
+            }
+          />
+          {label}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
 
-/** Where Ozone tells people how deploys went, for every app on this computer. */
+/** Where Ozone tells people how deploys, backups and deployed apps are doing, for every app. */
 export function NotificationsSection(props: { readonly environmentId: EnvironmentId }) {
   const channels = useEnvironmentQuery(
     ozoneEnvironment.notifyChannels({ environmentId: props.environmentId, input: {} }),
@@ -69,6 +89,7 @@ export function NotificationsSection(props: { readonly environmentId: Environmen
   const { working, run } = useOzoneCommand();
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<OzoneNotifyChannelSummary | null>(null);
+  const [choosing, setChoosing] = useState<OzoneNotifyChannelSummary | null>(null);
 
   const test = async (channel: OzoneNotifyChannelSummary) => {
     const result = await run(channel.id, `${channel.name} did not get the message`, () =>
@@ -110,7 +131,7 @@ export function NotificationsSection(props: { readonly environmentId: Environmen
           empty={
             <EmptyRow
               title="No channels yet"
-              description="Slack, Discord, Telegram or any webhook hears about every app's deploys."
+              description="Slack, Discord, Telegram or any webhook hears about every app's deploys, outages and failed backups."
             />
           }
         >
@@ -143,6 +164,7 @@ export function NotificationsSection(props: { readonly environmentId: Environmen
                         <EllipsisIcon />
                       </MenuTrigger>
                       <MenuPopup align="end">
+                        <MenuItem onClick={() => setChoosing(channel)}>Choose events</MenuItem>
                         <MenuItem variant="destructive" onClick={() => setRemoving(channel)}>
                           Remove
                         </MenuItem>
@@ -165,13 +187,24 @@ export function NotificationsSection(props: { readonly environmentId: Environmen
           }}
         />
       ) : null}
+      {choosing === null ? null : (
+        <ChannelEventsDialog
+          environmentId={props.environmentId}
+          channel={choosing}
+          onClose={() => setChoosing(null)}
+          onSaved={() => {
+            setChoosing(null);
+            channels.refresh();
+          }}
+        />
+      )}
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(open) => {
           if (!open) setRemoving(null);
         }}
         title={`Remove ${removing?.name ?? "the channel"}?`}
-        description="Deploys are no longer reported there. Its address is forgotten."
+        description="Nothing is reported there any more. Its address is forgotten."
         confirmLabel="Remove channel"
         destructive
         onConfirm={() => {
@@ -179,6 +212,56 @@ export function NotificationsSection(props: { readonly environmentId: Environmen
         }}
       />
     </SettingsPageContainer>
+  );
+}
+
+/** Changes what a channel hears. Its address stays as it is, and is not asked for again. */
+function ChannelEventsDialog(props: {
+  readonly environmentId: EnvironmentId;
+  readonly channel: OzoneNotifyChannelSummary;
+  readonly onClose: () => void;
+  readonly onSaved: () => void;
+}) {
+  const setEventsOf = useAtomCommand(ozoneEnvironment.setNotifyEvents, { reportFailure: false });
+  const { working, run } = useOzoneCommand();
+  const [events, setEvents] = useState<ReadonlyArray<OzoneNotifyEvent>>(props.channel.events);
+
+  const save = async () => {
+    const result = await run("save", `Could not change ${props.channel.name}`, () =>
+      setEventsOf({
+        environmentId: props.environmentId,
+        input: { id: props.channel.id, events },
+      }),
+    );
+    if (result._tag === "Success") props.onSaved();
+  };
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) props.onClose();
+      }}
+    >
+      <DialogPopup className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>What {props.channel.name} hears</DialogTitle>
+          <DialogDescription>For every app on this computer.</DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <EventChoices events={events} onChange={setEvents} />
+        </DialogPanel>
+        <DialogFooter variant="bare">
+          <Button variant="outline" onClick={props.onClose}>
+            Cancel
+          </Button>
+          <Button disabled={working !== null} onClick={() => void save()}>
+            {working === null ? null : <Spinner />}
+            Save
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
   );
 }
 
@@ -194,10 +277,9 @@ function AddChannelDialog(props: {
   const [url, setUrl] = useState("");
   const [botToken, setBotToken] = useState("");
   const [chatId, setChatId] = useState("");
-  const [events, setEvents] = useState<ReadonlyArray<OzoneNotifyEvent>>([
-    "deploy.succeeded",
-    "deploy.failed",
-  ]);
+  const [events, setEvents] = useState<ReadonlyArray<OzoneNotifyEvent>>(
+    NOTIFY_EVENTS.map(({ event }) => event),
+  );
   const [problem, setProblem] = useState<string | null>(null);
 
   const save = async () => {
@@ -314,25 +396,12 @@ function AddChannelDialog(props: {
                 />
                 {kind === "webhook" ? (
                   <p className="text-muted-foreground text-xs">
-                    Receives a JSON POST for each deploy.
+                    Receives a JSON POST for each event.
                   </p>
                 ) : null}
               </div>
             )}
-            <fieldset className="grid gap-2">
-              <legend className="mb-1.5 font-medium text-sm">Tell it when</legend>
-              {EVENTS.map(({ event, label }) => (
-                <label key={event} className="flex items-center gap-2 text-sm">
-                  <Checkbox
-                    checked={events.includes(event)}
-                    onCheckedChange={(on) =>
-                      setEvents(on ? [...events, event] : events.filter((entry) => entry !== event))
-                    }
-                  />
-                  {label}
-                </label>
-              ))}
-            </fieldset>
+            <EventChoices events={events} onChange={setEvents} />
             {problem === null ? null : (
               <p role="alert" className="text-destructive text-xs">
                 {problem}

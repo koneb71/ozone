@@ -233,6 +233,19 @@ export function createOzoneEnvironmentAtoms<R, E>(
       label: "environment-data:ozone:remove-notify-channel",
       tag: OZONE_WS_METHODS.notifyRemove,
     }),
+    setNotifyEvents: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:ozone:set-notify-events",
+      tag: OZONE_WS_METHODS.notifyEvents,
+    }),
+    watch: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:ozone:watch",
+      tag: OZONE_WS_METHODS.deployWatchGet,
+      staleTimeMs: 0,
+    }),
+    setWatch: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:ozone:set-watch",
+      tag: OZONE_WS_METHODS.deployWatchSet,
+    }),
     testNotifyChannel: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:ozone:test-notify-channel",
       tag: OZONE_WS_METHODS.notifyTest,
