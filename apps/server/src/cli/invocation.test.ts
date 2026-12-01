@@ -6,7 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import packageJson from "../../package.json" with { type: "json" };
-import { resolveHostCliCommand, resolveRootCliCommand } from "./invocation.ts";
+import { hostShellWord, resolveHostCliCommand, resolveRootCliCommand } from "./invocation.ts";
 
 it.layer(NodeServices.layer)("root CLI commands", (it) => {
   const rootCommand = (input: {
@@ -186,5 +186,39 @@ it.layer(NodeServices.layer)("host CLI commands", (it) => {
         / doctor --base-dir 'C:\\Users\\Jane Doe\\\.ozone'$/,
       );
     }),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "names the absolute path of an ozone found through a relative PATH entry",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const bin = yield* fs.makeTempDirectoryScoped();
+        yield* fs.writeFileString(path.join(bin, "ozone"), "#!/bin/sh\n", { mode: 0o755 });
+        const hostCommand = (searchPath: string) =>
+          resolveHostCliCommand("doctor").pipe(
+            Effect.provideService(HostProcess.ExecutablePath, "/usr/bin/node"),
+            Effect.provideService(HostProcess.Arguments, [
+              "/usr/bin/node",
+              "/opt/t3/lib/node_modules/t3/dist/bin.mjs",
+            ]),
+            Effect.provideService(HostProcess.IsExecutable, false),
+            Effect.provideService(HostProcess.Platform, "linux"),
+            Effect.provideService(HostProcess.Environment, { PATH: searchPath }),
+          );
+
+        // A relative entry was searched from this process's directory, unlike the user's shell.
+        expect(yield* hostCommand(path.relative(process.cwd(), bin))).toEqual({
+          command: `${hostShellWord("linux", path.join(bin, "ozone"))} doctor`,
+          launcher: false,
+        });
+        // An empty entry makes the shell search its own directory first, wherever that is.
+        expect(yield* hostCommand(`:${bin}`)).toEqual({
+          command: `${hostShellWord("linux", path.join(bin, "ozone"))} doctor`,
+          launcher: false,
+        });
+        expect(yield* hostCommand(bin)).toEqual({ command: "ozone doctor", launcher: false });
+      }),
   );
 });

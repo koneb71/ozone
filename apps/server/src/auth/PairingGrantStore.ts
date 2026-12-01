@@ -1,4 +1,5 @@
 import {
+  AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
   type AuthEnvironmentScope,
   type AuthMcpClientAccess,
@@ -162,6 +163,17 @@ export class BootstrapCredentialConsumeAvailableError extends Schema.TaggedError
   }
 }
 
+export class UnspentPairingLinksRevokeError extends Schema.TaggedError<UnspentPairingLinksRevokeError>()(
+  "UnspentPairingLinksRevokeError",
+  {
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return "Failed to revoke unspent pairing links.";
+  }
+}
+
 export class BootstrapCredentialLookupError extends Schema.TaggedError<BootstrapCredentialLookupError>()(
   "BootstrapCredentialLookupError",
   {
@@ -176,6 +188,7 @@ export class BootstrapCredentialLookupError extends Schema.TaggedError<Bootstrap
 export const BootstrapCredentialInternalError = Schema.Union([
   ActivePairingLinksLoadError,
   PairingLinkRevokeError,
+  UnspentPairingLinksRevokeError,
   PairingCredentialIssueError,
   PairingCredentialRandomGenerationError,
   BootstrapCredentialConsumeError,
@@ -229,6 +242,9 @@ export class PairingGrantStore extends Context.Service<
     >;
     readonly streamChanges: Stream.Stream<BootstrapCredentialChange>;
     readonly revoke: (id: string) => Effect.Effect<boolean, BootstrapCredentialInternalError>;
+    readonly revokeUnspentLinks: (
+      input: Omit<AuthPairingLinks.RevokeUnspentByProofKeyInput, "revokedAt">,
+    ) => Effect.Effect<void, BootstrapCredentialInternalError>;
     readonly consume: (
       credential: string,
       input?: {
@@ -236,8 +252,7 @@ export class PairingGrantStore extends Context.Service<
         readonly requestedScopes?: ReadonlyArray<AuthEnvironmentScope>;
         /** All scopes must be granted; requestedScopes only requires an overlap for OAuth. */
         readonly requiredScopes?: ReadonlyArray<AuthEnvironmentScope>;
-        /** Also spends a code issued for an agent sign-in at this level; others refuse them. */
-        readonly mcpApproval?: AuthMcpClientAccess;
+        readonly allowedSubject?: string;
       },
     ) => Effect.Effect<BootstrapGrant, BootstrapCredentialError>;
   }
@@ -332,7 +347,7 @@ const make = Effect.gen(function* () {
     const now = yield* DateTime.now;
     yield* seedGrant(config.desktopBootstrapToken, {
       method: "desktop-bootstrap",
-      scopes: AuthStandardClientScopes,
+      scopes: AuthAdministrativeClientScopes,
       subject: "desktop-bootstrap",
       expiresAt: DateTime.add(now, {
         milliseconds: Duration.toMillis(DESKTOP_BOOTSTRAP_TTL_HOURS),
@@ -440,8 +455,8 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
-    // Approval codes stay out of the pairing links and QR codes that clients show.
-    if (!mcpApproval) {
+    // Purpose-bound codes stay out of the pairing links and QR codes that clients show.
+    if (!subject.startsWith(AuthPairingLinks.MCP_APPROVAL_SUBJECT_PREFIX)) {
       yield* emitUpsert({
         id,
         scopes: input?.scopes ?? AuthStandardClientScopes,
@@ -460,7 +475,7 @@ const make = Effect.gen(function* () {
       if (yield* consumeRotatingDesktopToken(credential, now.epochMilliseconds)) {
         return {
           method: "desktop-bootstrap",
-          scopes: AuthStandardClientScopes,
+          scopes: AuthAdministrativeClientScopes,
           subject: "desktop-bootstrap",
           expiresAt: DateTime.add(now, {
             milliseconds: DESKTOP_BOOTSTRAP_TOKEN_WINDOW_MS,
@@ -576,11 +591,7 @@ const make = Effect.gen(function* () {
             ? { requestedScopes: input.requestedScopes }
             : {}),
           ...(input?.requiredScopes !== undefined ? { requiredScopes: input.requiredScopes } : {}),
-          ...(input?.mcpApproval
-            ? {
-                mcpApprovalSubject: `${AuthPairingLinks.MCP_APPROVAL_SUBJECT_PREFIX}${input.mcpApproval}`,
-              }
-            : {}),
+          ...(input?.allowedSubject ? { allowedSubject: input.allowedSubject } : {}),
           consumedAt: now,
           now,
         })
@@ -641,6 +652,16 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const revokeUnspentLinks: PairingGrantStore["Service"]["revokeUnspentLinks"] = Effect.fn(
+    "PairingGrantStore.revokeUnspentLinks",
+  )(function* (input) {
+    const revokedAt = yield* DateTime.now;
+    const ids = yield* pairingLinks
+      .revokeUnspentByProofKey({ ...input, revokedAt })
+      .pipe(Effect.mapError((cause) => new UnspentPairingLinksRevokeError({ cause })));
+    yield* Effect.forEach(ids, emitRemoved, { discard: true });
+  });
+
   return PairingGrantStore.of({
     issueOneTimeToken,
     listActive,
@@ -648,6 +669,7 @@ const make = Effect.gen(function* () {
       return Stream.fromPubSub(changesPubSub);
     },
     revoke,
+    revokeUnspentLinks,
     consume,
   });
 });

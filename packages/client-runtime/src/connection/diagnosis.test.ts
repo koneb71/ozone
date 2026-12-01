@@ -1,3 +1,4 @@
+import { EnvironmentAuthInvalidError } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
 import { presentConnectionDiagnosis } from "./diagnosis.ts";
@@ -64,6 +65,19 @@ describe("presentConnectionDiagnosis", () => {
     const diagnosis = diagnose(backoff(failure));
     expect(diagnosis?.headline).toBe("Mac mini runs an older Ozone");
     expect(diagnosis?.steps).toEqual(["Update Ozone on Mac mini."]);
+  });
+
+  it("tells a host that refused this device's login to sign in again, not to start Ozone", () => {
+    const failure = mapRemoteEnvironmentError(
+      new EnvironmentAuthInvalidError({
+        code: "auth_invalid",
+        reason: "invalid_credential",
+        traceId: "trace-1",
+      }),
+    );
+    const steps = diagnose(backoff(failure))?.steps.join(" ");
+    expect(steps).not.toContain("Make sure Ozone is running");
+    expect(steps).toMatch(/pair|sign in/i);
   });
 
   it("does not report hops as working when the failure names none", () => {

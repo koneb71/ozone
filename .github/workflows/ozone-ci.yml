@@ -44,6 +44,9 @@ jobs:
       - name: Unused code
         run: vp run knip:check
 
+      - name: Translations
+        run: vp run i18n:check
+
   # Which test jobs the change can affect. A pull request runs those. A push runs all of them, as
   # the backstop for anything this misses. The web suite below always runs.
   changes:

@@ -4,9 +4,16 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const readPreparedConnection = vi.fn();
 const env = vi.hoisted(() => ({ isElectron: false }));
+const server = vi.hoisted(() => ({ tunnel: false }));
 
 vi.mock("~/state/session", () => ({ readPreparedConnection }));
 vi.mock("~/env", () => env);
+vi.mock("~/state/server", () => ({ environmentServerConfigsAtom: null }));
+vi.mock("~/rpc/atomRegistry", () => ({
+  appAtomRegistry: {
+    get: () => ({ get: () => ({ settings: { enablePreviewTunnel: server.tunnel } }) }),
+  },
+}));
 
 describe("browser target resolver", () => {
   beforeEach(() => readPreparedConnection.mockReset());
@@ -40,7 +47,8 @@ describe("browser target resolver", () => {
 
   it("keeps localhost for servers on the desktop's own WSL or primary backend", async () => {
     // WSL NAT advertises a distro IP, but loopback-bound servers only answer on localhost.
-    const { resolveDiscoveredServerUrl } = await import("./browserTargetResolver");
+    const { resolveDiscoveredServerUrl, resolveExternalServerUrl } =
+      await import("./browserTargetResolver");
     env.isElectron = true;
     try {
       for (const target of [
@@ -56,11 +64,21 @@ describe("browser target resolver", () => {
         httpBaseUrl: "http://192.168.1.25:3773",
         target: { _tag: "BearerConnectionTarget", connectionId: "saved:remote" },
       });
+      // Without the tunnel a tab loads the environment's own address.
       expect(
         resolveDiscoveredServerUrl(EnvironmentId.make("environment-1"), "localhost:3001/"),
       ).toBe("http://192.168.1.25:3001/");
+      // The webview's partition tunnels to the environment; the system browser has no tunnel.
+      server.tunnel = true;
+      expect(
+        resolveDiscoveredServerUrl(EnvironmentId.make("environment-1"), "localhost:3001/"),
+      ).toBe("http://localhost:3001/");
+      expect(resolveExternalServerUrl(EnvironmentId.make("environment-1"), "localhost:3001/")).toBe(
+        "http://192.168.1.25:3001/",
+      );
     } finally {
       env.isElectron = false;
+      server.tunnel = false;
     }
   });
 
@@ -99,6 +117,7 @@ describe("browser target resolver", () => {
       ).toBe(true);
     } finally {
       env.isElectron = false;
+      server.tunnel = false;
     }
   });
 

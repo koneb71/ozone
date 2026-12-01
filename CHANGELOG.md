@@ -16,6 +16,32 @@ What changed in each release of Ozone, newest first. Downloads are on the
   Availability on the app's Monitoring page.
 - Notification channels can also hear outages, recoveries and failed scheduled backups. Choose
   what each one hears from its menu, without entering its address again.
+- **Issues.** Read, search, open, comment on and close issues from GitHub, GitLab, Azure DevOps,
+  Forgejo and Linear, and link them to threads. Agents work with issues too; workers and
+  other subagents do not. Linear is asked only after you connect it.
+- **Workflows**, off until you turn them on in Settings, Labs: multi-step jobs you write as files,
+  which survive a restart and can wait for your answer.
+- A project can cover several repositories, with a worktree of each for a thread.
+- Agents can read, open, update and merge pull requests with their own tools. Workers and other
+  subagents only read them.
+- An outside agent you signed in can be told when a thread finishes or needs you.
+- Edit an earlier message and continue from there with Cursor and Antigravity, and choose a backend
+  for each fx thread.
+- **Preview tunnel**, off until you turn it on under Sharing & access: the desktop app on another
+  device can open the host's local servers itself, or forward their ports.
+- Read credentials from 1Password, when you start the server with
+  `OZONE_FEATURE_FLAGS=secret_providers`. This used to need a build from source.
+- Dictate on a Mac with Apple Speech, which runs on the device. It needs macOS 26.
+- Save a filter of the pull request list as a view, search settings for a keyboard shortcut to add,
+  copy a chat table as HTML, and settle, pin or snooze the current thread from the command palette.
+
+### Changed
+
+- Takes in T3 Code's improvements up to its version 0.1.13 (commit `bc0f04d`).
+- Deleting a thread erases its messages, tool output and files from Ozone's database for good. The
+  first start of this version also erases the threads you deleted earlier.
+- The first start upgrades the database. Copy `~/.ozone/userdata` before it if you may want to go
+  back to an earlier version.
 
 ### Fixed
 
@@ -28,6 +54,9 @@ What changed in each release of Ozone, newest first. Downloads are on the
   link that cannot open. **Preview** is offered only where it can show the app.
 - Renaming an SSH connection keeps the Ozone server on the remote machine running. It used to
   restart it, which stopped the agents working there.
+- **Plan** also applies when you send a message to several models at once.
+- The log of requests no longer records the token in an app's deploy URL.
+- Many of T3 Code's fixes, among them 34 for security and 40 for lost messages, drafts or files.
 
 ## 1.10.0 - 2026-11-20
 

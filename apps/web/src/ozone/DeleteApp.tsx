@@ -62,7 +62,7 @@ export function useDeleteAppItem(input: {
         open={confirming}
         onOpenChange={setConfirming}
         title={`Delete ${app.name}?`}
-        description="Its containers and database are removed and its threads leave Ozone. A snapshot of the data is kept, and the folder stays on disk, so Home can bring it back."
+        description="Its containers and database are removed, and its threads are erased for good. A snapshot of the data is kept, and the folder stays on disk, so Home can bring the app back."
         confirmLabel="Delete app"
         destructive
         onConfirm={() => void removal.remove(app)}

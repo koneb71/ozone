@@ -110,6 +110,10 @@ itself and it survives compaction, so no provider adapter is edited. The lead's 
 from workers, which get only `ozone_build_check`, `ozone_app_runtime` and `ozone_web_guidance`, and
 a worker's brief starts with `Ozone task`, which that file keys on.
 
+**Workers do not write to the person's repository host.** Issue tools and the tools that open, edit,
+review or merge a pull request are hidden from every delegated child. A worker sees one task, and
+closing an issue or merging cannot be taken back.
+
 ## Traps
 
 - Ozone's tools are registered beside `McpHttpServer.layerTools`, not in it: a test pins that

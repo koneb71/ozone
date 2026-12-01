@@ -8,8 +8,8 @@ Ozone is local first: it runs on your machine with your own provider accounts, a
 to a service you did not set up. Under the app builder is a full client for coding agents, with
 threads, providers, checkpoints, a preview browser and remote access over your own network.
 
-Ozone is built on [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools. See
-[Thanks](#thanks).
+Ozone is built on [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools. It is an unofficial
+fork and is not affiliated with or endorsed by T3 Tools. See [Thanks](#thanks).
 
 ![Home: describe an app, pick a template, and see the apps you have built](docs/ozone/assets/home.png)
 

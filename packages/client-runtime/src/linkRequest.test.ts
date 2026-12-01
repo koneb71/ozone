@@ -143,6 +143,7 @@ const presentation = (
               httpBaseUrl,
             })),
           } as unknown as ServerConfig),
+    refusedRouteIds: [],
   };
 };
 
@@ -202,16 +203,15 @@ describe("linkableMachines", () => {
 });
 
 describe("linkedEnvironmentNames", () => {
-  it("names the unexpired links as this client does, else as the link does", () => {
+  it("names the links as this client does, else as the link does", () => {
     const vps = EnvironmentId.make("environment-vps");
     const mini = EnvironmentId.make("environment-mini");
     const unsaved = EnvironmentId.make("environment-unsaved");
     expect(
       linkedEnvironmentNames({
         links: [
-          { environmentId: vps, label: "vps-01", status: "unreachable" },
-          { environmentId: mini, label: "mini", status: "expired" },
-          { environmentId: unsaved, label: "Office box", status: "reachable" },
+          { environmentId: vps, label: "vps-01" },
+          { environmentId: unsaved, label: "Office box" },
         ],
         environments: [
           { environmentId: vps, label: "Hetzner VPS" },
@@ -283,7 +283,6 @@ describe("linkRequestTarget", () => {
     label: "Box",
     machine: "server",
     connected: true,
-    connectOnly: false,
     linked: false,
     urls: ["http://10.0.0.2:3773", "https://box.t3connect.example/"],
   } as const;

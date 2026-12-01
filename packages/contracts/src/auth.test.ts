@@ -13,7 +13,7 @@ import {
 } from "./auth.ts";
 
 describe("authorization grants", () => {
-  it.each(["review:write", "relay:read", "relay:write"] as const)(
+  it.each(["review:write", "relay:read", "relay:write", "relay:configure"] as const)(
     "decodes a retired %s credential without offering it in new grants",
     (scope) => {
       const decodeAuthEnvironmentScopes = Schema.decodeSync(AuthEnvironmentScopes);

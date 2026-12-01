@@ -1,12 +1,10 @@
 # Install Ozone
 
-Ozone runs coding agents on your computer and lets you control them from its
-desktop app or a browser. Set up the machine where the agents will work first.
+Ozone runs coding agents on your computer (or server) and lets you control them from the desktop app or a browser. Install Ozone on the machine where your agents will run first.
 
 ## Requirements
 
-You need an installed, authenticated provider before starting a thread. You can
-launch Ozone and configure providers afterwards.
+You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch Ozone first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
 
 ## Desktop app
 
@@ -18,209 +16,95 @@ Download a build from [GitHub Releases](https://github.com/koneb71/ozone/release
 | Windows x64          | the `.exe` installer |
 | Linux x64            | the `.AppImage`      |
 
-The Mac app is signed and notarized by Apple. The Windows and Linux builds are
-not signed, so Windows may warn you before the first launch.
+The Mac app is signed and notarized by Apple. The Windows and Linux builds are not signed, so Windows may warn you before the first launch.
 
-### Linux
-
-To launch the AppImage, open a terminal in its download folder. Replace
-`Ozone.AppImage` below with the exact filename you downloaded:
-
-```bash
-chmod +x ./Ozone.AppImage
-./Ozone.AppImage
-```
+- **Linux AppImage**: In the download folder, run `chmod +x ./Ozone.AppImage && ./Ozone.AppImage` with the exact filename you downloaded.
 
 ### The `ozone` command
 
-The desktop app includes the `ozone` command-line tool. A new install sets it up
-on first launch; after an update, or any time, choose **Install** next to
-**ozone command** in **Settings → About**. On macOS and Linux it adds an `ozone`
-link in `~/.local/bin` (or `~/bin`); on Windows it adds the app's command folder
-to your `PATH`. Open a new terminal afterwards. If the folder is not on your
-`PATH`, **Add to PATH** on the Welcome page or in **Settings → About** adds one
-line to your shell's startup file. **Remove** takes it off, and the app does not
-add it again. If you already have another `ozone`, it stays as it is.
+The desktop app bundles `ozone` and sets it up on first launch (manage it anytime under **Settings → About → ozone command**). Use **Add to PATH** if needed, then open a new terminal. If you already have another `ozone`, it stays as it is.
 
-### Open a project from a terminal
-
-With the desktop app already running on the same machine:
-
-```bash
-ozone app
-```
-
-This opens a new thread for the current directory, adding the project if needed.
-Pass a path, such as `ozone app ../my-project`, to open another directory. It
-requires the desktop app, so a standalone server or an SSH session is not enough.
-If the command cannot reach the app, start or update the desktop app and try
-again.
-
-### Drop a folder on the sidebar
-
-Drag one or more folders from Finder, Explorer, or your file manager onto the
-sidebar. Each one opens as a project on this computer, the same as `ozone app`.
-Files dropped on a thread still attach to that thread. Browsers do not share
-folder paths, so in the web app use **Add project** instead.
+- **Open a folder in the running desktop app**: Run `ozone app` (or `ozone app ../my-project`) from a terminal on the same machine, or drag folders from your file manager onto the desktop sidebar. Browsers do not share folder paths, so in the web app use **Add project** instead.
 
 ## Command line
 
-To run Ozone on a machine without the desktop app, such as a server, run the
-installer. It downloads the release archive for the machine, checks it against
-the release's checksums and installs the `ozone` command in `~/.local/bin`.
-
-On macOS and Linux:
+To run Ozone on a machine without the desktop app, such as a server, run the installer. It downloads the release archive for the machine, checks it against the release's checksums and installs the `ozone` command in `~/.local/bin`:
 
 ```bash
+# macOS / Linux
 curl -fsSL https://raw.githubusercontent.com/koneb71/ozone/main/scripts/install.sh | sh
 ```
 
-On Windows, in PowerShell:
-
 ```powershell
+# Windows (PowerShell)
 irm https://raw.githubusercontent.com/koneb71/ozone/main/scripts/install.ps1 | iex
 ```
 
-To install by hand instead, download
-the `ozone-<version>-<platform>` archive for that machine from
-[GitHub Releases](https://github.com/koneb71/ozone/releases). Archives are
-published for Linux x64, macOS on Apple silicon, and Windows x64. Check the
-download against the release's `SHA256SUMS` file, unpack it, and run this in the
-unpacked folder:
+Set `OZONE_VERSION=<version>` to pin a version. To install by hand instead, download the `ozone-<version>-<platform>` archive from [GitHub Releases](https://github.com/koneb71/ozone/releases), check it against the release's `SHA256SUMS` file, unpack it, and run `./ozone install` in the unpacked folder. Archives are published for Linux x64, macOS on Apple silicon, and Windows x64.
 
-```bash
-./ozone install
-```
+| Task                          | Command                                                                    |
+| ----------------------------- | -------------------------------------------------------------------------- |
+| Start server and open web app | `ozone` (or `ozone ./my-project`)                                          |
+| Start server without browser  | `ozone serve`                                                              |
+| Set up remote access          | `ozone up` ([Remote access](./remote-access.md))                           |
+| Run in the background         | `ozone service install` ([Background service](./background-service.md))    |
+| Update                        | `ozone update`                                                             |
+| Reclaim database space        | `ozone doctor` ([Details](./background-service.md#reclaim-database-space)) |
+| Uninstall                     | `ozone uninstall`                                                          |
 
-This installs the `ozone` command. If its folder is not on your `PATH` yet, the
-command says so and prints a line to add it.
-
-| Task                                  | Command                                                                    |
-| ------------------------------------- | -------------------------------------------------------------------------- |
-| Start the server and open the web app | `ozone`                                                                    |
-| Start the server without a browser    | `ozone serve`                                                              |
-| Use it from your other devices        | `ozone up` ([details](./remote-access.md))                                 |
-| Keep it running in the background     | `ozone service install` ([details](./background-service.md))               |
-| Move to the newest release            | `ozone update`                                                             |
-| Reclaim database space                | `ozone doctor` ([details](./background-service.md#reclaim-database-space)) |
-| Remove it again                       | `ozone uninstall`                                                          |
-
-Run `ozone help` or `ozone --help` for the full reference. To start in a new
-working directory, use an explicit path such as `ozone ./my-project`. A bare
-directory name is accepted only if it already exists.
-
-If `ozone` reports an already running server, run the `ozone pair` command it
-names and open the pairing URL to connect to that server. Stop it before
-starting a replacement, or use a different `--base-dir` for an independent
-server.
+If `ozone` reports a server is already running, run the `ozone pair` command it names and open the pairing URL, or pass a separate `--base-dir`. Run `ozone --help` for all commands, or see the [CLI reference](./cli.md).
 
 Ozone keeps its data in `~/.ozone`.
 
 ## Providers
 
-Open **Settings → Providers** in the web or desktop app, select the environment,
-and enable the provider you want. Installation, login, and configuration belong
-to that environment's machine, even when you connect from another computer.
+Open **Settings → Providers**, select the environment, and enable the providers you use. Installation and sign-in always happen on the **environment's machine**, even when you connect from another computer.
 
-| Provider    | Install and authenticate                                                                                                                                  |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Codex       | [Connect with ChatGPT](./providers-codex.md#connect-with-chatgpt), or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. |
-| Claude      | Install [Claude Code](https://claude.com/product/claude-code), then run `claude auth login`.                                                              |
-| Cursor      | Install [Cursor CLI](https://cursor.com/cli), then run `agent login`.                                                                                     |
-| Grok Build  | Install [Grok Build CLI](https://x.ai/cli), then run `grok login`.                                                                                        |
-| Kiro        | Install [Kiro CLI](https://kiro.dev/docs/cli/), then run `kiro-cli login`.                                                                                |
-| OpenCode    | Install [OpenCode](https://opencode.ai), then run `opencode auth login`.                                                                                  |
-| Antigravity | Install and sign in with Google from Ozone's provider settings.                                                                                           |
-| Pi          | Install [Pi](./providers-pi.md#set-up-pi) with Node.js 22.19 or newer, then run `pi` and `/login`.                                                        |
-| Muse Code   | Install [Muse Code](https://dev.meta.ai/docs/muse-code) on the server, run `muse login`, then enable it in Settings → Providers.                          |
-| fx          | Install [fx](https://fx.sh) with `curl -fsSL https://fx.sh/setup.sh \| bash`, then run `fx login`.                                                        |
+| Provider         | Install and authenticate                                                                                                 | Guide                                     |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
+| **Codex**        | Connect with ChatGPT in Settings, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. | [Codex](./providers-codex.md)             |
+| **Claude**       | Install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`.                               | [Claude](./providers-claude.md)           |
+| **Cursor**       | Sign in in Settings or install [Cursor CLI](https://cursor.com/cli) and run `agent login`.                               | [Cursor](./cursor.md)                     |
+| **Grok Build**   | Install [Grok Build CLI](https://x.ai/cli) and run `grok login`.                                                         | [Grok](./providers-grok.md)               |
+| **Antigravity**  | Install managed runtime and sign in with Google in Settings.                                                             | [Antigravity](./providers-antigravity.md) |
+| **OpenCode**     | Install [OpenCode](https://opencode.ai) and run `opencode auth login`.                                                   | [OpenCode](./providers-opencode.md)       |
+| **Kiro**         | Install [Kiro CLI](https://kiro.dev/docs/cli/) and run `kiro-cli login`.                                                 | [Kiro](./providers-kiro.md)               |
+| **Pi**           | Install [Pi](./providers-pi.md) (Node.js 22.19+) and run `pi` → `/login`.                                                | [Pi](./providers-pi.md)                   |
+| **Muse Code**    | Install [Muse Code](https://dev.meta.ai/docs/muse-code) and run `muse login`.                                            | [Muse Code](./providers-muse.md)          |
+| **fx**           | Install [fx](https://fx.sh) and run `fx login`.                                                                          | [fx](./providers-fx.md)                   |
+| **ACP Registry** | Add GitHub Copilot and other agents in **Settings → Providers → Add provider → Show more**.                              | [ACP](./providers-acp.md)                 |
 
-Provider CLIs must be on the server's `PATH`. If Ozone cannot find one, set its
-**Binary path** in provider settings, especially when using a version manager.
-Cursor's executable is `cursor-agent`, although its login command is
-`agent login`. Codex connected through ChatGPT and Antigravity can use their
-managed runtimes without a `PATH` entry.
-
-Ozone warns when a provider version has known compatibility problems with your
-release. Check **Settings → Providers** on that environment for the recommended
-version or range. When its package manager supports installing a specific version,
-you can install the recommendation there. Otherwise use the provider's installer
-on the environment's machine. An unlisted version is unverified.
-
-When a provider CLI is behind its latest release, its provider card shows the
-available version. **Update now** runs the installer that owns the CLI
-(Homebrew, mise, or a global npm, pnpm, Yarn, Bun, Volta, or Vite+ install), or
-the CLI's own update command when Ozone cannot tell. Claude, Codex, and
-OpenCode installs Ozone cannot identify stay manual: update them through the
-installer you used. Ozone runs `mise upgrade`
-only for a tool your mise config requests as `latest` when the provider's binary
-path is a mise shim or under the tool's `installs/<tool>/latest` link; update a
-pinned version, or a path into one version's directory, through mise yourself.
-Update a CLI installed with Nix through Nix.
-Cursor and Antigravity update with Ozone. Homebrew and Chocolatey installs
-compare against the version their package manager offers, which can trail the
-npm release; update Claude installed with Chocolatey through Chocolatey.
-
-The managed runtimes for Antigravity and for Codex connected through ChatGPT
-first install the release Ozone tested. When Ozone finds a newer compatible
-release, their setup in **Settings → Providers** offers an update.
-
-Add another provider instance for a separate account or configuration. Each
-instance can have its own environment variables, such as API keys or a custom
-base URL. Mark secret values as sensitive; after saving, Ozone does not display
-their original values.
-
-For provider-specific setup and accounts, see [Codex](./providers-codex.md),
-[Claude](./providers-claude.md), [OpenCode](./providers-opencode.md),
-[Antigravity](./providers-antigravity.md), [Kiro](./providers-kiro.md),
-[Pi](./providers-pi.md), [Muse Code](./providers-muse.md), and [fx](./providers-fx.md).
+- **Binary path**: If a CLI isn't on the server's `PATH` (common with version managers), set **Binary path** in the provider's settings.
+- **Updates**: Click **Update now** on outdated provider cards (supports Homebrew, mise `latest`, npm/pnpm/Yarn/Bun/Volta/Vite+, or the CLI's own updater; update Nix, Chocolatey, or pinned mise installs manually).
+- **Multiple instances**: Add extra provider instances for separate accounts, API keys, or custom endpoints (mark secret env vars as sensitive).
 
 ### Provider check timeouts
 
-If a provider works in its CLI but Ozone reports a timeout while checking it,
-allow more time in the Ozone server's environment. For example, give Codex and
-Claude readiness checks 60 seconds:
+If a working CLI times out during Ozone's readiness check, increase its probe deadline (in milliseconds) in the server's environment (or systemd override / `service.env`) and restart:
 
 ```bash
 OZONE_CODEX_PROBE_TIMEOUT_MS=60000 OZONE_CLAUDE_PROBE_TIMEOUT_MS=60000 ozone serve
 ```
 
-For a remote environment, set these on the machine running the Ozone server.
-Keep them in your launcher or service configuration to retain them across
-updates, then restart the server. For systemd, add
-`Environment=OZONE_CODEX_PROBE_TIMEOUT_MS=60000` under `[Service]` in a service
-override, reload systemd, and restart the service. Provider instances can also
-set their own overrides in Settings → Providers.
-
-Each variable extends that provider's readiness-probe deadlines; a phase whose
-default is already longer keeps its default. Providers with several phases can
-take longer than one deadline in total. Values must be whole milliseconds no
-greater than 2147483647; unset or invalid values keep the defaults.
-
-| Provider            | Environment variable                  |
-| ------------------- | ------------------------------------- |
-| Codex               | `OZONE_CODEX_PROBE_TIMEOUT_MS`        |
-| Claude              | `OZONE_CLAUDE_PROBE_TIMEOUT_MS`       |
-| Cursor              | `OZONE_CURSOR_PROBE_TIMEOUT_MS`       |
-| Antigravity         | `OZONE_ANTIGRAVITY_PROBE_TIMEOUT_MS`  |
-| Grok                | `OZONE_GROK_PROBE_TIMEOUT_MS`         |
-| Kiro                | `OZONE_KIRO_PROBE_TIMEOUT_MS`         |
-| fx                  | `OZONE_FX_PROBE_TIMEOUT_MS`           |
-| Pi                  | `OZONE_PI_PROBE_TIMEOUT_MS`           |
-| Muse Code           | `OZONE_MUSE_PROBE_TIMEOUT_MS`         |
-| OpenCode            | `OZONE_OPENCODE_PROBE_TIMEOUT_MS`     |
-| ACP Registry agents | `OZONE_ACP_REGISTRY_PROBE_TIMEOUT_MS` |
-
-Longer deadlines also take longer to report a stalled check. These overrides
-cover readiness and discovery, including OpenCode server startup. Usage and
-config enrichment retain their own shorter limits. Turn execution, package
-installation, update checks, and shutdown limits keep their existing behavior.
+| Provider     | Environment variable                  |
+| ------------ | ------------------------------------- |
+| Codex        | `OZONE_CODEX_PROBE_TIMEOUT_MS`        |
+| Claude       | `OZONE_CLAUDE_PROBE_TIMEOUT_MS`       |
+| Cursor       | `OZONE_CURSOR_PROBE_TIMEOUT_MS`       |
+| Antigravity  | `OZONE_ANTIGRAVITY_PROBE_TIMEOUT_MS`  |
+| Grok         | `OZONE_GROK_PROBE_TIMEOUT_MS`         |
+| Kiro         | `OZONE_KIRO_PROBE_TIMEOUT_MS`         |
+| fx           | `OZONE_FX_PROBE_TIMEOUT_MS`           |
+| Pi           | `OZONE_PI_PROBE_TIMEOUT_MS`           |
+| Muse Code    | `OZONE_MUSE_PROBE_TIMEOUT_MS`         |
+| OpenCode     | `OZONE_OPENCODE_PROBE_TIMEOUT_MS`     |
+| ACP Registry | `OZONE_ACP_REGISTRY_PROBE_TIMEOUT_MS` |
 
 ## Next steps
 
+- [User guide index](./README.md): overview of how Ozone works.
+- [Apps and builds](./apps.md): describe an app and let Ozone build it.
 - [Working with threads](./thread-sidebar.md): start tasks and organize parallel work.
-- [Permission modes](./permission-modes.md): choose when agents ask before acting.
+- [Permission modes](./permission-modes.md): control when agents ask before acting.
 - [Remote access](./remote-access.md): connect from another device.
-- [Running in the background](./background-service.md): keep a host available.
-- [Updating Ozone](./updating.md): update the app and connected servers.
-- [Managed policy](./managed-policy.md): configure Ozone for everyone on a machine.
+- [Updating Ozone](./updating.md): keep apps, servers, and providers up to date.

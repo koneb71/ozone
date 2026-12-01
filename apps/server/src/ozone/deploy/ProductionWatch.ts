@@ -122,14 +122,29 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
+  const stoppedServices = (projectId: ProjectId) =>
+    deploys.metrics(projectId).pipe(
+      Effect.map(({ containers }) =>
+        containers
+          .filter(({ service, state }) => service !== "migrate" && state !== "running")
+          .map(({ service }) => service),
+      ),
+      Effect.orElseSucceed(() => []),
+    );
+
   /** What the machine says about a deployment that stopped answering, where Ozone runs it. */
   const whyDown = (projectId: ProjectId) =>
     deploys.deployments({ projectId }).pipe(
-      Effect.map(({ deployments }) => {
-        const row = deployments.find((entry) => entry.current);
+      Effect.bindTo("listed"),
+      Effect.bind("stopped", () => stoppedServices(projectId)),
+      Effect.map(({ listed, stopped }) => {
+        const row = listed.deployments.find((entry) => entry.current);
         switch (row?.state) {
+          // Any running container counts, such as the database of an app that crashed.
           case "running":
-            return "Its containers are running, so look at its address or the proxy.";
+            return stopped.length > 0
+              ? `Its ${stopped.join(" and ")} container has stopped.`
+              : "Its containers are running, so look at its address or the proxy.";
           case "stopped":
             return "Its containers are stopped.";
           case "data-only":

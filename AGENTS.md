@@ -50,7 +50,7 @@ Most changes to Ozone come from agents running inside Ozone, often controlled re
 - **gate** means a check the server runs itself: typecheck, lint, tests, health.
 - **snapshot** means a restorable copy of an app's data, stored outside its workspace.
 
-More terms: [glossary](docs/internals/glossary.md).
+More terms: [glossary](docs/internals/00_glossary.md).
 
 ## Names
 
@@ -73,6 +73,7 @@ The most common defect in this repo is a change that works on the path you teste
 - **Contracts.** Anything crossing the wire is typed in `packages/contracts`. Change the schema and the server, web, and desktop all follow.
 - **Reverse states.** If you added a way in, add the way out and the way to see it. Snooze needs unsnooze. Close needs reopen. A one-way door is a bug.
 - **Connection modes.** A local server, a paired server on the network or tailnet, and an SSH remote behave differently. Multi-device and multi-environment cases are real.
+- **Languages.** Copy outside Ozone's own screens is translated. Wrap it as [Translating the UI](docs/internals/14_i18n.md) says, run `vp run i18n:generate` in `apps/web` (and `apps/desktop` for its main process), and check the catalogs with `vp run i18n:check`. Ozone's own screens (`apps/web/src/ozone`) stay in plain English.
 - **Docs and changelog.** Fix every doc the change made inaccurate and add a `CHANGELOG.md` line for anything a user will notice, in the same commit. See [Documentation](#documentation) and [Changelog](#changelog).
 
 ## Dev servers
@@ -82,7 +83,7 @@ The most common defect in this repo is a change that works on the path you teste
 - `vp run dev` starts server and web. In a worktree, state defaults to that worktree's gitignored `.t3`, which deliberately outranks an ambient `OZONE_HOME` so you cannot land on shared state by accident. An explicit `--home-dir` still wins. The main checkout keeps dev state in `~/.ozone/dev`.
 - Ports derive from the worktree path and are stable across restarts, but read the real ones from the `[dev-runner]` line since occupied ports shift.
 - Sharing over the tailnet is three steps: run `vp run dev --share` in the background, wait for the `pairingUrl:` line in its output, then give that full URL to an unpaired browser. Do not wire up `tailscale serve` by hand, open the URL yourself, or consume the user's pairing link. A browser with the reusable dev cookie can use the bare origin. If a normal one-time token was consumed, mint a fresh one with `node apps/server/src/bin.ts pair`. It carries standard scopes, while the startup URL carries admin scopes needed for Connections settings.
-- To reuse web dev auth across worktrees, configure one fixed `OZONE_DEV_AUTH_TOKEN` in the main checkout's gitignored `.env`. The `t3.json` setup links that file into worktrees. Never commit or publish the token or a startup URL. See [Reusable dev credential](docs/operations/development.md#reusable-dev-credential).
+- To reuse web dev auth across worktrees, configure one fixed `OZONE_DEV_AUTH_TOKEN` in the main checkout's gitignored `.env`. The `t3.json` setup links that file into worktrees. Never commit or publish the token or a startup URL. See [Reusable dev credential](docs/operations/00_development.md#reusable-dev-credential).
 - Stop what you started, by the PID you tracked. See rule 1. `vp` does not pass SIGTERM on, so signalling the `vp run dev` PID alone leaves Vite and the server running. Stop the background task with your harness's own stop, which ends the whole tree.
 - Run dev servers and builds from your own shell so they end with your session. Do not detach them with `systemd-run`, `nohup`, `setsid`, or `tmux` unless the user asks for one that outlives the session. Detached servers ran for weeks and filled RAM and swap. The dev runner stops itself above `--memory-limit-gb` (half of RAM, at most 16 GiB) on Linux.
 - Need a second checkout? `git worktree add` it next to this worktree, not in `/tmp`. Remove it when done.
@@ -106,10 +107,10 @@ An empty database is a bad test. Seed your worktree's `.t3` with a copy of real 
 - Extend before you add. When an existing test or table covers the behavior, add a row or an assertion there. Write a new `it` only when no case fits.
 - Test at one layer: the lowest one that fails on `main`. Do not repeat the case in a wrapper test, at each call site, or in two clients' copies of the same logic.
 - Write a browser test only for behavior that needs a real browser: layout and scrolling, focus and pointer input, real workers, or a component wired to its hooks. Logic a component calls gets a unit test beside it (`*.logic.test.ts`). A browser test file spends seconds in CI loading its module graph before its first test runs; a unit test takes milliseconds.
-- [Testing](docs/internals/testing.md) carries these same test rules, plus review guidance. Change both together.
+- [Testing](docs/internals/15_testing.md) carries these same test rules, plus review guidance. Change both together.
 - **Do not run repo-wide checks.** No `vp check`, no `vp run -r test`, no `vp run -r typecheck` unless I ask. CI runs the full suites, so locally run the test folders you touched.
 - Backend behavior changes ship with focused tests for that behavior.
-- Proof for a bug fix depends on the bug. Logic, data, state, and protocol bugs get a failing test first (the fewest that fail on `main` for that reason, in an existing case of the module's test file where one fits), then the fix. Purely visual bugs (spacing, colour, alignment, a layout shift) get before/after captures as their proof and no test: do not add UI tests for nitpicks, and do not ask for one in review when a capture already shows it. A server-only fix with no visible surface ships the test plus a short runtime transcript. For a bug a user can reproduce in the web client, `vp run scenarios:prove` shows it failing on base and passing on the fix in the real app; see [Scenarios](docs/operations/scenarios.md).
+- Proof for a bug fix depends on the bug. Logic, data, state, and protocol bugs get a failing test first (the fewest that fail on `main` for that reason, in an existing case of the module's test file where one fits), then the fix. Purely visual bugs (spacing, colour, alignment, a layout shift) get before/after captures as their proof and no test: do not add UI tests for nitpicks, and do not ask for one in review when a capture already shows it. A server-only fix with no visible surface ships the test plus a short runtime transcript. For a bug a user can reproduce in the web client, `vp run scenarios:prove` shows it failing on base and passing on the fix in the real app; see [Scenarios](docs/internals/15_testing.md#scenarios).
 - The server is event-sourced, and side effects run after the command commits. In tests, drain the effect worker (`OrchestrationEffectWorkerV2.drain`) or await the specific persisted event or `Deferred` that marks the milestone. Never wait on sleeps or polling. A test that needs a timeout to pass is wrong. Concretely:
   - `it.effect` runs on a `TestClock`; `Effect.sleep` only advances through `TestClock.adjust`. `it.live` is wall-clock and only for subprocess or network fixtures.
   - No `yieldNow` or `sleep` polling loops. Await the `Deferred`, take from the `Queue`, or drain the worker.
@@ -136,13 +137,15 @@ An empty database is a bad test. Seed your worktree's `.t3` with a copy of real 
   });
   ```
 
-- User-visible frontend changes should get one integrated pass in a real client with the `test-t3-app` skill. The primary agent does this once after integrating. Subagents do not launch their own dev servers.
+- User-visible frontend changes should get one integrated pass in a real client with the `test-t3-app` skill. The primary agent does this once after integrating. Subagents do not launch their own dev servers. Look at the rendered result and walk the flow as a user would, checking layout, visual hierarchy and ergonomics, and fix what is rough before handing back.
+
+- A change that could cost speed or memory is measured, not guessed: `vp run report:client` for the web client and `vp run report:server` for the server, with `ab` to compare two checkouts. See [Performance regression checks](docs/internals/16_performance-regressions.md)
 
 - Real agent turns cost money. To watch a turn stream through the pipeline and UI, use the free `Replay (dev)` provider that `vp run dev` registers; [test-t3-app](.agents/skills/test-t3-app/SKILL.md) shows how to start one. Use a real provider only when the change depends on that provider's behavior, and then pick its cheapest model, such as Haiku for Claude or Luna for Codex.
 
 ## Evals
 
-`evals/` checks how real models behave with Ozone's model-facing text: agent instructions, MCP tool descriptions and schemas, and generated titles. Before you change that text, read [evals/README.md](evals/README.md) and run the evals it names. When you fix a model behavior bug, add a case that fails before the fix.
+`evals/` checks how real models behave with Ozone's model-facing text: agent instructions, MCP tool descriptions and schemas, and generated titles. Before changing that text, read [evals/README.md](evals/README.md) and run the evals it names. When fixing a model behavior bug, add a case that fails before the fix.
 
 ## Pull requests
 
@@ -160,7 +163,7 @@ An empty database is a bad test. Seed your worktree's `.t3` with a copy of real 
 Every change updates the docs it affects, in the same commit, without being asked. Before you call work done, search `README.md` and `docs/` for the names and wording the change touched, not only the feature's own page, and fix every sentence that is now wrong. A change a user will notice updates its section in `docs/user/`, and `README.md` too when it changes what the README says Ozone does. Internal docs change when a decision or constraint they record changes. Agents can read the code for the rest, so most code changes need no internal doc.
 
 - `docs/internals/` is for architectural decisions and their reasons, constraints that span components, and implementation traps that are hard to discover from the source. Before adding a paragraph, ask what a maintainer would get wrong without it. If reading the relevant code answers the question, leave it out.
-- Do not document every feature, enumerate fields or methods, narrate control flow, maintain file catalogs, or append PR summaries. Types, tests, and code already record the implementation. The glossary defines shared vocabulary; it is not a feature index.
+- Do not document every feature, enumerate fields, methods, constants, timeouts, or migration numbers, narrate control flow, maintain file catalogs, or append PR summaries. Anything that can drift will drift; types, tests, and code already record the implementation. The glossary defines shared vocabulary; it is not a feature index.
 - A local reason the code can't show goes in a short nearby code comment. Use an internal doc when the reasoning crosses boundaries or needs context the code cannot carry well. Link to the relevant source instead of copying it.
 - When a documented decision or constraint changes, rewrite or remove the affected text. Do not append another account of the new behavior. A new internal page needs a distinct, durable reason to exist.
 - `docs/user/` helps users accomplish tasks. Give each major feature a concise section explaining what it does, how to start, and anything unintuitive. A settings path is useful; descriptions of visible buttons, icons, layouts, animations, or every UI state are not. Before adding text, ask what task or decision it helps the user with.
@@ -177,7 +180,7 @@ Every change updates the docs it affects, in the same commit, without being aske
 - Start a change that breaks an existing setup with `**Breaking:**` and say what to do about it.
 - Refactors, tests, CI, internal docs and dev tooling get no line. A merge from T3 Code gets one line naming the upstream commit, plus a line for anything a user will notice.
 - When a change that is not released yet is reworked or reverted, edit or remove its line instead of adding another.
-- A release renames `## Unreleased` to `## <version> - <date>` and opens a new, empty `## Unreleased` above it. See [Release](docs/operations/release.md).
+- A release renames `## Unreleased` to `## <version> - <date>` and opens a new, empty `## Unreleased` above it. See [Release](docs/operations/03_release.md).
 
 ## Plans and work artifacts
 
@@ -191,11 +194,11 @@ Clients send typed WebSocket requests. The server turns them into _commands_. Th
 
 The app builder sits on top of that core and adds no state to it. A prompt on Home becomes an _app_; its first thread is the _lead_, which plans a _build_; the Build Conductor runs the plan with workers and checks each task inside the app's container.
 
-Architecture and its constraints: `docs/internals/overview.md`. The app builder and its decisions: `docs/ozone/README.md`.
+Architecture and its constraints: `docs/internals/01_architecture.md`. The app builder and its decisions: `docs/ozone/README.md`.
 
 ## Where code lives
 
-- `apps/server` - WebSocket, orchestration, providers, checkpointing. Effect-heavy: read [Effect services](docs/internals/effect-services.md) before adding server code, and `.repos/effect/LLMS.md` for the Effect library itself.
+- `apps/server` - WebSocket, orchestration, providers, checkpointing. Effect-heavy: read [Effect services](docs/internals/02_effect-services.md) before adding server code, and `.repos/effect/LLMS.md` for the Effect library itself.
 - `apps/server/src/ozone` - apps, builds, the Docker runtime, data snapshots, deploys, Claude subscription sign-in. `apps/web/src/ozone` is its UI, `packages/contracts/src/ozone*.ts` its contracts, `packages/client-runtime/src/state/ozone.ts` its client state.
 - `apps/web` - React/Vite UI. `apps/desktop` wraps it.
 - `packages/contracts` - Effect/Schema contracts plus small derived helpers. No heavy runtime logic.
@@ -203,13 +206,34 @@ Architecture and its constraints: `docs/internals/overview.md`. The app builder 
 - `packages/client-runtime` - connection and domain state shared by the clients.
 - `packages/ozone-templates` - the templates every app starts from.
 - `.repos/` - vendored read-only references. Prefer their patterns over invented ones. Never edit or import from them. Sync with `vp run sync:repos` when bumping the matching dependency. If it is missing (sparse checkout), read a file with `git show origin/main:.repos/<path>`.
+- `scripts/` - repository scripts. New ones follow [Scripts](docs/internals/17_scripts.md): TypeScript with Effect and `effect/cli`.
+
+### Internal docs by area
+
+Read the matching page before changing code in that area.
+
+| Area                                         | Read first                                                                                               |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| The app builder: apps, builds, data, deploys | [docs/ozone](docs/ozone/README.md), [data safety](docs/ozone/data-safety.md)                             |
+| Architecture and orchestration               | [00_glossary.md](docs/internals/00_glossary.md), [01_architecture.md](docs/internals/01_architecture.md) |
+| Server Effect services and errors            | [02_effect-services.md](docs/internals/02_effect-services.md)                                            |
+| Providers and ACP                            | [03_providers.md](docs/internals/03_providers.md)                                                        |
+| Auth, MCP, assets, security                  | [04_environment-auth.md](docs/internals/04_environment-auth.md)                                          |
+| Remote routes, peer links, previews          | [05_remote.md](docs/internals/05_remote.md)                                                              |
+| Server updates and crash recovery            | [07_server-updates.md](docs/internals/07_server-updates.md)                                              |
+| Client connection and sync runtime           | [09_connection-runtime.md](docs/internals/09_connection-runtime.md)                                      |
+| Web UI primitives, styles and React Compiler | [10_web-ui.md](docs/internals/10_web-ui.md)                                                              |
+| Translations and UI copy                     | [14_i18n.md](docs/internals/14_i18n.md)                                                                  |
+| Writing and reviewing tests                  | [15_testing.md](docs/internals/15_testing.md)                                                            |
+| Wire budgets, server metrics and performance | [16_performance-regressions.md](docs/internals/16_performance-regressions.md)                            |
+| Repo and package scripts                     | [17_scripts.md](docs/internals/17_scripts.md)                                                            |
 
 ## Taste
 
 - Complexity belongs at the adapter boundary. Orchestration stays pure, UI stays dumb.
 - Client mutations use `createEnvironmentRpcCommand`. Add protected methods to `CLIENT_GUARDED_RPC_SCOPES` in contracts and use the command's `permissionAtom` for UI availability. Grants are checked at execution against the destination environment; the server remains authoritative. Keep raw RPC clients inside `rpc/`, and extend the permission behavior tests when adding a protected method.
-- Server features are services; transports stay thin. A `ws.ts` RPC handler, HTTP route, or MCP tool decodes input, calls one service method, and maps errors. See [Effect services](docs/internals/effect-services.md).
-- `apps/web/src/components/ui` exports own their look. Pick a `variant` or `size`; do not restyle one with `className`. If none fits and the look is a generic concept, add a variant to the component; a look that belongs to one feature stays in that feature's own component, not in `components/ui`. Layout classes (width, flex, margin, position) belong on the parent. `shadcn/no-restyle` fails lint on violations. See [Web UI](docs/internals/web-ui.md).
+- Server features are services; transports stay thin. A `ws.ts` RPC handler, HTTP route, or MCP tool decodes input, calls one service method, and maps errors. See [Effect services](docs/internals/02_effect-services.md).
+- `apps/web/src/components/ui` exports own their look. Pick a `variant` or `size`; do not restyle one with `className`. If none fits and the look is a generic concept, add a variant to the component; a look that belongs to one feature stays in that feature's own component, not in `components/ui`. Layout classes (width, flex, margin, position) belong on the parent. `shadcn/no-restyle` fails lint on violations. See [Web UI](docs/internals/10_web-ui.md).
 - Reusable Effect functions use `Effect.fn("Service.operation")` with a stable span name, not a
   function wrapping `Effect.gen`. Keep `Effect.gen` for inline programs and layer construction.
   Use `Effect.fnUntraced` only when spans would be too frequent (stream chunks, per-event

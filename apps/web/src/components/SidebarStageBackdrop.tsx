@@ -21,6 +21,7 @@ export function resolveSidebarStageBackdropVariant(
 export function resolveEnvironmentIdentificationPillLabel(
   stageLabel: string,
 ): EnvironmentIdentificationPillLabel | null {
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- release channel names
   return stageLabel.trim().toLowerCase() === "dev" ? "Dev" : null;
 }
 

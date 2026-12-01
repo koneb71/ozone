@@ -128,7 +128,9 @@ is taken after every task that passes its checks.
   and Ozone runs it, but does not archive it.
 - Deleting an app's project from the project menu, instead of **Delete app**, leaves its
   containers and volumes in Docker until someone removes them by hand.
-- A deleted app comes back without its threads: they are deleted with the project.
+- A deleted app comes back without its threads: they are deleted with the project, and the server
+  erases a deleted thread's messages, tool output and files from its database for good. That cleanup
+  touches conversation rows only: never `backups`, a build, a project or a volume.
 - A deployed app's data lives in a volume of its own (`<slug>-prod_pgdata`) that only Delete
   deployment removes. Its snapshots are kept apart, in `backups/<slug>/production/`, on this
   machine even when the app runs on a server. A volume no snapshot holds, such as a `volume`

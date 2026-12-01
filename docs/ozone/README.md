@@ -3,7 +3,7 @@
 Ozone is an app builder and a client for coding agents. It runs on the user's machine with the
 user's own provider accounts. Underneath are the agent runtimes, the event-sourced orchestration,
 threads, attachments, checkpoints and the preview browser that the
-[architecture overview](../internals/overview.md) describes. This page covers what sits on top:
+[architecture overview](../internals/01_architecture.md) describes. This page covers what sits on top:
 prompt-to-app building, a Docker Compose runtime that never loses app data, the build
 orchestrator, the chat surface, deploys and in-app Claude subscription sign-in.
 
@@ -130,7 +130,7 @@ starts its lead thread.
   Everything a person reads says Ozone. Environment variables are the exception: they are `OZONE_*`.
 - **Releases are built on each platform's own runner.** Windows builds on Windows, so
   nothing is cross-compiled. Only the Mac app is signed. Each desktop build is opened before it is kept. See
-  [Release](../operations/release.md).
+  [Release](../operations/03_release.md).
 
 ## Defaults
 
@@ -147,17 +147,22 @@ Ozone shares history with [T3 Code](https://github.com/pingdotgg/t3code) and tak
 improvements by merging a pinned commit of its `main`:
 
 ```sh
-git fetch upstream main
-git merge --no-commit --no-ff <commit>
+git fetch --no-tags upstream <commit>
+git -c merge.directoryRenames=false merge --no-commit --no-ff <commit>
 ```
 
-Upstream lands a few hundred commits a day, so merge often: the conflicts grow with the gap.
+Upstream lands a few hundred commits a day, so merge often: the conflicts grow with the gap. Merge a
+release commit when one is recent. `--no-tags` keeps upstream's version tags out of Ozone's, and
+`merge.directoryRenames` must be off: with the folders Ozone removed gone, git otherwise decides that
+`apps/mobile/src/lib` became a template's `src/lib` and puts new files into every app made from it.
 
 - **What stays removed.** The mobile app, marketing site, relay and T3 Connect, Clerk, `cloud`,
-  guest sharing, triage, telemetry and analytics, the nightly and preview channels, the v1 thread
-  import, upstream's GitHub workflows and its npm launcher. When upstream edits a file Ozone
-  removed, keep it removed. Upstream also adds new files inside removed folders, and adds calls
-  to removed features inside files that merge cleanly: neither conflicts, so look for both.
+  guest sharing, triage, telemetry and analytics, agents' feedback reports, the nightly and preview
+  channels, the v1 thread import, GitHub App sign-in, TanStack Source, launch videos, upstream's
+  GitHub workflows and its npm launcher. Linking environments works as it did, without the
+  environments map or reading another machine's threads. When upstream edits a file Ozone removed,
+  keep it removed. Upstream also adds new files inside removed folders, and adds calls to removed
+  features inside files that merge cleanly: neither conflicts, so look for both.
 - **Everything else** starts from upstream's side with Ozone's change put back: its names, its
   removals, and its own features where they attach to upstream's code.
 - **Names come back without a conflict.** After a merge, `git grep T3CODE_` must find only this line,
@@ -166,12 +171,24 @@ Upstream lands a few hundred commits a day, so merge often: the conflicts grow w
 - **Package exports can vanish.** Removing exports next to one upstream adds makes git drop the
   new one from `packages/shared/package.json`. Compare its export list with upstream's.
 - **MCP tools.** A toolkit upstream adds must be in `McpHttpServer.layerTools`, which is what the
-  server registers.
+  server registers; events are a layer of their own beside it in `server.ts`. Decide for every new
+  tool whether workers get it: a worker must not act on the person's repository host. A new way to
+  hide a tool from outside clients must be in `THREAD_ONLY` of `McpToolAccess.ts`, or the server
+  stops at startup.
+- **Paths that guard.** Code that compares a path with `~/.t3` merges cleanly and then guards the
+  wrong folder: the dev runner refuses to put dev state in the live home. `git grep '"\.t3"'` and
+  check each: a worktree's `.t3` keeps its name, a person's home is `~/.ozone`.
+- **Routes with a token in the path** need `redactedParams`, or request logs record the token.
+- **Settings upstream turns on.** Update checks and the preview tunnel default to off in Ozone.
+- **Translations.** A catalog entry's key is a hash of its English text, so renaming text changes its
+  key in all ten catalogs, web and desktop. `vp run i18n:check` lists what is missing. Ozone's own
+  screens are English only and are listed in `vite.config.ts` under `no-untranslated-copy`.
 - **Agent instructions.** Re-read `packages/provider-core/src/server/orchestrationInstructions.ts`.
   The build kickoff and worker briefs are written against that text.
 - **Migrations keep upstream's numbers**, including ones for features Ozone removed, so the
-  sequence never forks: 090 and 091 add T3 Connect tables and columns that nothing reads. Ozone
-  adds no migrations of its own to that sequence.
+  sequence never forks: 090 and 091 add T3 Connect tables and columns that nothing reads, and 108
+  adds a table for feedback reports that nothing writes. Ozone adds no migrations of its own to that
+  sequence.
 
 ## Traps
 

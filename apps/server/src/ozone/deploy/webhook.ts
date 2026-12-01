@@ -23,4 +23,5 @@ export const routeLayer = HttpRouter.add(
       { status: result === "started" ? 202 : result === "busy" ? 409 : 404 },
     );
   }),
+  { redactedParams: ["token"] },
 );

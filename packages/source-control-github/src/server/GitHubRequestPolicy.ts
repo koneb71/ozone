@@ -328,43 +328,45 @@ export const make = Effect.gen(function* () {
     });
 
     const held = yield* choose(host);
-    return yield* slots
-      .withPermit(
-        Effect.gen(function* () {
-          const lease = yield* quota
-            .admit(host, input.resource, { allowReserve: input.allowReserve })
-            .pipe(
-              Effect.andThen(
-                limits.check(key, input.allowReserve ? { allowPaused: true } : undefined),
-              ),
-              Effect.tapError((paused) =>
-                Effect.annotateCurrentSpan({
-                  "github.paused": true,
-                  "github.retry_at": paused.retryAt,
-                }),
-              ),
-            );
-          // One deadline covers the headers and the body: a host that answers headers and then
-          // stalls must not hold a shared slot for undici's own five-minute body timeout.
-          const answer = yield* send(
-            { ...REQUEST_HEADERS, authorization: `Bearer ${Redacted.value(held.token)}` },
-            held.source,
-          ).pipe(
-            Effect.timeoutOrElse({
-              duration: input.timeout ?? DEFAULT_TIMEOUT,
-              orElse: () =>
-                Effect.fail(
-                  new GitHubApiRequestError({ ...context, cause: new Cause.TimeoutError() }),
+    return yield* (
+      slots
+        .withPermit(
+          Effect.gen(function* () {
+            const lease = yield* quota
+              .admit(host, input.resource, { allowReserve: input.allowReserve })
+              .pipe(
+                Effect.andThen(
+                  limits.check(key, input.allowReserve ? { allowPaused: true } : undefined),
                 ),
-            }),
-          );
-          return yield* settle(lease, answer, held);
-        }),
-      )
-      // The rate-limit scope follows the credential, so a pause on one account never blocks another.
-      .pipe(
-        Effect.provideService(SourceControlRateLimit.CredentialScope, scope || held.fingerprint),
-      );
+                Effect.tapError((paused) =>
+                  Effect.annotateCurrentSpan({
+                    "github.paused": true,
+                    "github.retry_at": paused.retryAt,
+                  }),
+                ),
+              );
+            // One deadline covers the headers and the body: a host that answers headers and then
+            // stalls must not hold a shared slot for undici's own five-minute body timeout.
+            const answer = yield* send(
+              { ...REQUEST_HEADERS, authorization: `Bearer ${Redacted.value(held.token)}` },
+              held.source,
+            ).pipe(
+              Effect.timeoutOrElse({
+                duration: input.timeout ?? DEFAULT_TIMEOUT,
+                orElse: () =>
+                  Effect.fail(
+                    new GitHubApiRequestError({ ...context, cause: new Cause.TimeoutError() }),
+                  ),
+              }),
+            );
+            return yield* settle(lease, answer, held);
+          }),
+        )
+        // The rate-limit scope follows the credential, so a pause on one account never blocks another.
+        .pipe(
+          Effect.provideService(SourceControlRateLimit.CredentialScope, scope || held.fingerprint),
+        )
+    );
   });
 
   return GitHubRequestPolicy.of({ request, credential });

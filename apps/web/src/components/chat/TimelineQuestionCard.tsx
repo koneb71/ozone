@@ -125,7 +125,7 @@ export const TimelineQuestionCard = memo(function TimelineQuestionCard({
   useEffect(() => {
     if (!activeQuestion || responseDisabled || backgroundThread) return;
     const handler = (event: globalThis.KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
       if (isInSideChatPane(target)) return;
       if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
@@ -187,7 +187,7 @@ export const TimelineQuestionCard = memo(function TimelineQuestionCard({
         <div className="flex min-w-0 items-center gap-2">
           <Badge variant="secondary">Question</Badge>
           <h3
-            className="truncate font-medium text-foreground text-sm"
+            className="wrap-anywhere font-medium text-foreground text-sm"
             dir={textDirection(activeQuestion.header)}
           >
             {activeQuestion.header}

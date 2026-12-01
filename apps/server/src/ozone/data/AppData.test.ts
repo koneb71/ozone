@@ -48,6 +48,8 @@ const step = (args: ReadonlyArray<string>): string => {
 const makeHarness = (
   options: {
     readonly dumpFails?: boolean;
+    /** `pg_restore` ends without an exit code, as when the process that launched it dies. */
+    readonly restoreKilled?: boolean;
     /** A step that waits, once reached, until the test releases it. */
     readonly holdAt?: string;
     /** What `docker volume ls` reports for the app's project. */
@@ -105,6 +107,9 @@ const makeHarness = (
           }
           if (args.includes("pg_dump") && options.dumpFails === true) {
             return { ...ok, code: 1, stderr: "pg_dump: error: connection to server failed" };
+          }
+          if (args.includes("pg_restore") && options.restoreKilled === true) {
+            return { ...ok, code: null };
           }
           // What `docker compose cp` leaves on the host.
           if (args[0] === "cp" && args[1]?.startsWith("db:")) {
@@ -336,6 +341,21 @@ describe("AppData", () => {
       yield* forget;
       yield* data.restore({ projectId, snapshotId: wanted.id });
       assert.notInclude(yield* steps, "start app");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("fails, with the replaced data still kept, when pg_restore is killed", () =>
+    Effect.gen(function* () {
+      const { data } = yield* makeHarness({ restoreKilled: true });
+      const wanted = yield* data.snapshot({ projectId, reason: "manual" });
+      yield* TestClock.adjust("1 minute");
+
+      const failure = yield* Effect.flip(data.restore({ projectId, snapshotId: wanted.id }));
+      assert.include(failure.message, "Could not restore the db database");
+      assert.deepStrictEqual(
+        (yield* data.list(projectId)).map((snapshot) => snapshot.reason),
+        ["before-restore", "manual"],
+      );
     }).pipe(Effect.provide(layerTest)),
   );
 

@@ -415,6 +415,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       file === "pnpm-workspace.yaml" ||
       file === "pnpm-lock.yaml" ||
       file.startsWith("patches/") ||
+      file.startsWith("apps/web/deps/") ||
       path.basename(file) === "package.json",
   );
 
@@ -453,7 +454,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       yield* copy("package.json");
       yield* copy("pnpm-workspace.yaml");
       for (const pkg of packages) yield* copy(`${pkg.dir}/package.json`);
-      if (yield* fs.exists(inRoot("patches"))) yield* copy("patches");
+      for (const extra of ["apps/web/deps", "patches"]) {
+        if (yield* fs.exists(inRoot(extra))) yield* copy(extra);
+      }
       const result = yield* vp(["install", "--lockfile-only", "--ignore-scripts"], temp);
       if (result.ok || !result.output.includes("ERR_PNPM_UNUSED_PATCH")) return result;
       return {
@@ -468,9 +471,11 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   ).pipe(Effect.catch((error) => Effect.succeed({ ok: false, output: error.message })));
 
   // CI's Lint job checks that generated GraphQL operations match their sources.
-  const graphql = ["apps/server", "packages/source-control-github"].filter((dir) =>
-    files.some((file) => file.startsWith(`${dir}/`)),
-  );
+  const graphql = [
+    "apps/server",
+    "packages/issue-tracker-linear",
+    "packages/source-control-github",
+  ].filter((dir) => files.some((file) => file.startsWith(`${dir}/`)));
   const filters = (names: ReadonlyArray<string>) => names.flatMap((name) => ["--filter", name]);
   const typecheckWorkers = Math.min(concurrency, affected.length);
   const command = (name: string, args: ReadonlyArray<string>) => ({ name, run: vp(args) });

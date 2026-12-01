@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ProjectId } from "@t3tools/contracts";
+import { type OzoneDeploymentRow, ProjectId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -18,6 +18,36 @@ import * as ProductionWatch from "./ProductionWatch.ts";
 
 const projectId = ProjectId.make("project-notes");
 const HEALTH = "https://notes.example.com/api/health";
+
+const deployment: OzoneDeploymentRow = {
+  slug: "notes-a1b2c3",
+  appName: "Notes",
+  projectId,
+  place: { host: null, dokploy: null, hosted: null },
+  placeLabel: "This computer",
+  serverId: null,
+  current: true,
+  url: HEALTH,
+  domain: null,
+  commitSha: null,
+  deployedAt: null,
+  state: "running",
+  detail: null,
+  manageUrl: null,
+  removable: true,
+  whyNot: null,
+};
+
+const container = (service: string, state: string) => ({
+  service,
+  state,
+  health: null,
+  cpuPercent: null,
+  memoryBytes: null,
+  memoryLimitBytes: null,
+  networkInBytes: null,
+  networkOutBytes: null,
+});
 
 const makeHarness = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -53,7 +83,13 @@ const makeHarness = Effect.gen(function* () {
           Layer.mock(AppDeploy.AppDeploy)({
             watchTarget: () =>
               Effect.map(Ref.get(paused), (why) => ({ name: "Notes", url: HEALTH, paused: why })),
-            deployments: () => Effect.succeed({ deployments: [] }),
+            deployments: () => Effect.succeed({ deployments: [deployment] }),
+            // The app crashed and its database still runs.
+            metrics: () =>
+              Effect.succeed({
+                containers: [container("app", "exited"), container("db", "running")],
+                measuredAt: "2026-01-01T00:00:00.000Z",
+              }),
           }),
           Layer.mock(Notifier.Notifier)({
             list: Effect.succeed({ channels: [] }),
@@ -110,7 +146,10 @@ it.effect(
       yield* Ref.set(answer, 503);
       yield* looks(3);
       assert.deepStrictEqual(yield* Ref.get(notices), ["app.down"]);
-      assert.strictEqual((yield* watch.status(projectId)).state, "down");
+      assert.include(yield* watch.status(projectId), {
+        state: "down",
+        reason: "Its app container has stopped.",
+      });
       // Still down: said once.
       yield* looks(4);
       assert.deepStrictEqual(yield* Ref.get(notices), ["app.down"]);
