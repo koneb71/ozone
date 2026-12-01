@@ -184,11 +184,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      # Cargo reads the root .gitignore to list the files of a crate with a build script.
       - name: Checkout
         uses: actions/checkout@v6
         with:
           sparse-checkout: |
             /native/
+            /.gitignore
           sparse-checkout-cone-mode: false
 
       - name: Test the native crates

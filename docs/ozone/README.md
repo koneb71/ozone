@@ -167,7 +167,8 @@ release commit when one is recent. `--no-tags` keeps upstream's version tags out
   removals, and its own features where they attach to upstream's code.
 - **Names come back without a conflict.** After a merge, `git grep T3CODE_` must find only this line,
   and text a person reads must not say T3 Code. Tests that assert a message need the same rename
-  as the code that prints it.
+  as the code that prints it, and so do tests upstream adds that build a path or an archive
+  themselves. Some run only on Linux, so a Mac cannot tell.
 - **Package exports can vanish.** Removing exports next to one upstream adds makes git drop the
   new one from `packages/shared/package.json`. Compare its export list with upstream's.
 - **MCP tools.** A toolkit upstream adds must be in `McpHttpServer.layerTools`, which is what the
